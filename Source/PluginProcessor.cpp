@@ -44,7 +44,7 @@ FAGakkiProcessor::createLayout()
         juce::StringArray { "Off", "Video", "Audio+Video" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "motion", 1 }, "Motion",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f));
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.85f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "hpf", 1 }, "HPF (Hz)",
         juce::NormalisableRange<float>(20.0f, 2000.0f, 1.0f, 0.35f), 20.0f));

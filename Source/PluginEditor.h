@@ -21,6 +21,7 @@ private:
                   { return note == o.note && frame == o.frame
                         && flip == o.flip && velPct == o.velPct; } };
     std::vector<Tile> shownTiles; // sorted by note; empty = idle frame
+    std::map<int, float> smoothY;  // note -> smoothed tile centre Y (px)
 
     juce::Slider fineSlider, releaseSlider, gainSlider, motionSlider;
     juce::Slider hpfSlider, lpfSlider, driveSlider, delaySlider;

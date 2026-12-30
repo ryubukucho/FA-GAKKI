@@ -76,10 +76,9 @@ void FAGakkiEditor::timerCallback()
     std::sort(tiles.begin(), tiles.end(),
               [](const Tile& a, const Tile& b) { return a.note < b.note; });
     if (tiles != shownTiles)
-    {
         shownTiles = tiles;
-        repaint();
-    }
+    if (! shownTiles.empty())
+        repaint(); // keep animating the piano-roll Y smoothing
     int note = proc.currentNote.load();
     noteLabel.setText(note >= 0 ? juce::MidiMessage::getMidiNoteName(note, true, true, 4)
                                 : juce::String(),
@@ -93,8 +92,35 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     auto videoArea = area.removeFromTop(area.getHeight() - controlHeight);
     const float motion = proc.apvts.getRawParameterValue("motion")->load();
 
-    auto drawFrame = [this, &g, motion](int frameIdx, juce::Rectangle<int> cell,
-                                        bool flip, int note, float vel)
+    // Piano-roll background: one row per semitone over C2..C6, C rows marked.
+    constexpr int rollLow = 36, rollHigh = 84;
+    auto rollY = [&videoArea](int note) {
+        float t = juce::jlimit(0.0f, 1.0f, (note - rollLow) / (float) (rollHigh - rollLow));
+        return videoArea.getBottom() - t * videoArea.getHeight();
+    };
+    if (motion > 0.01f)
+    {
+        for (int note = rollLow; note <= rollHigh; ++note)
+        {
+            float y = rollY(note);
+            bool isC = (note % 12 == 0);
+            g.setColour(isC ? juce::Colour(0x55ffffff) : juce::Colour(0x18ffffff));
+            g.drawHorizontalLine((int) y, (float) videoArea.getX(),
+                                 (float) videoArea.getRight());
+            if (isC)
+            {
+                g.setColour(juce::Colour(0x99ffffff));
+                g.setFont(11.0f);
+                g.drawText(juce::MidiMessage::getMidiNoteName(note, true, true, 4),
+                           videoArea.getX() + 2, (int) y - 13, 36, 12,
+                           juce::Justification::left);
+            }
+        }
+    }
+
+    auto drawFrame = [this, &g, motion, &rollY, &videoArea]
+        (int frameIdx, juce::Rectangle<int> cell, bool flip, int note, float vel,
+         bool fullRoll)
     {
         if (frameIdx < 0 || frameIdx >= (int) proc.asset.frames.size())
             return;
@@ -102,28 +128,39 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         auto dest = cell.toFloat().reduced(1.0f);
         float scale = juce::jmin(dest.getWidth() / (float) img.getWidth(),
                                  dest.getHeight() / (float) img.getHeight());
-        // Motion: pitch moves the tile vertically, velocity zooms it.
-        float zoom = 1.0f + motion * vel * 0.35f;
+        float zoom = 1.0f + motion * vel * 0.30f;
+        if (fullRoll)
+            scale *= 0.62f; // leave headroom so the vertical travel reads clearly
         float w = img.getWidth() * scale * zoom;
         float h = img.getHeight() * scale * zoom;
-        float yOff = -juce::jlimit(-1.0f, 1.0f, (note - 60) / 24.0f)
-                     * motion * dest.getHeight() * 0.30f;
+        // Piano-roll Y: pitch maps to height across the whole video area,
+        // blended by Motion; smoothed so it glides dynamically.
+        float targetY = dest.getCentreY();
+        if (fullRoll)
+            targetY = dest.getCentreY() + (rollY(note) - dest.getCentreY()) * motion;
+        else
+            targetY += -juce::jlimit(-1.0f, 1.0f, (note - 60) / 18.0f)
+                       * motion * dest.getHeight() * 0.42f;
+        float& sy = smoothY[note];
+        if (sy == 0.0f) sy = targetY;
+        sy += (targetY - sy) * 0.35f;
         auto r = juce::Rectangle<float>(w, h)
-                     .withCentre(dest.getCentre().translated(0.0f, yOff));
+                     .withCentre({ dest.getCentreX(), sy });
         juce::Graphics::ScopedSaveState save(g);
-        g.reduceClipRegion(cell);
+        g.reduceClipRegion(videoArea);
         float sx = r.getWidth() / (float) img.getWidth();
-        float sy = r.getHeight() / (float) img.getHeight();
+        float syScale = r.getHeight() / (float) img.getHeight();
         auto transform = flip
-            ? juce::AffineTransform::scale(-sx, sy).translated(r.getRight(), r.getY())
-            : juce::AffineTransform::scale(sx, sy).translated(r.getX(), r.getY());
+            ? juce::AffineTransform::scale(-sx, syScale).translated(r.getRight(), r.getY())
+            : juce::AffineTransform::scale(sx, syScale).translated(r.getX(), r.getY());
         g.drawImageTransformed(img, transform);
     };
 
     if (shownTiles.empty())
     {
+        smoothY.clear();
         if (! proc.asset.frames.empty())
-            drawFrame(0, videoArea, false, 60, 0.0f);
+            drawFrame(0, videoArea, false, 60, 0.0f, false);
         else
         {
             g.setColour(juce::Colours::grey);
@@ -134,6 +171,12 @@ void FAGakkiEditor::paint(juce::Graphics& g)
 
     // One tile per sounding note (chords tile up), sorted low -> high.
     int n = (int) shownTiles.size();
+    if (n == 1)
+    {
+        auto& t = shownTiles[0];
+        drawFrame(t.frame, videoArea, t.flip, t.note, t.velPct / 100.0f, true);
+        return;
+    }
     int cols = (int) std::ceil(std::sqrt((double) n));
     int rows = (n + cols - 1) / cols;
     int cellW = videoArea.getWidth() / cols;
@@ -147,7 +190,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         drawFrame(t.frame,
                   { videoArea.getX() + xOff + c * cellW,
                     videoArea.getY() + r * cellH, cellW, cellH },
-                  t.flip, t.note, t.velPct / 100.0f);
+                  t.flip, t.note, t.velPct / 100.0f, false);
     }
 }
 

@@ -132,17 +132,18 @@ private:
     FAGakkiProcessor& proc;
     FAGakkiLookAndFeel lookAndFeel;
     struct Tile { int note; int frame; bool flip; int velPct; bool kime;
+                  int assetIdx;
                   bool operator== (const Tile& o) const
                   { return note == o.note && frame == o.frame
                         && flip == o.flip && velPct == o.velPct
-                        && kime == o.kime; } };
+                        && kime == o.kime && assetIdx == o.assetIdx; } };
     std::vector<Tile> shownTiles; // sorted by note; empty = idle frame
     std::map<int, float> smoothY;  // note -> smoothed tile centre Y (px)
 
     // Visualizer state
     struct VizNote { int note; int64_t startSample; int64_t endSample; // -1 = held
                      float vel; bool flip; bool hitFired; bool kime;
-                     bool shattered = false; };
+                     bool shattered = false; int assetIdx = 0; };
     std::map<uint64_t, VizNote> vizNotes;
     int lastEventRead = 0;
     struct Particle { float x, y, vx, vy, life; juce::Colour colour; };
@@ -168,6 +169,8 @@ private:
     juce::Slider vizYSlider, vizZoomSlider;
     juce::Label vizYLabel, vizZoomLabel;
     juce::ToggleButton autoCamButton { "Auto Cam" };
+    juce::ComboBox assetBox;
+    juce::ToggleButton assetRandomButton { "Random" };
     float autoYaw = 0.0f, autoPitch = 0.0f, autoY = 0.0f, autoZoom = 1.0f;
     float autoOffX = 0.0f, autoOffY = 0.0f;
     int lastDisplayMode = -1;
@@ -182,7 +185,8 @@ private:
     std::unique_ptr<SliderAtt> vizSpeedAtt, camYawAtt, camPitchAtt;
     std::unique_ptr<SliderAtt> vizYAtt, vizZoomAtt;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    std::unique_ptr<ButtonAtt> autoCamAtt;
+    std::unique_ptr<ButtonAtt> autoCamAtt, assetRandomAtt;
+    std::unique_ptr<ComboAtt> assetAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FAGakkiEditor)
 };

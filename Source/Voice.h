@@ -27,6 +27,7 @@ struct Voice
     bool reverseVideo = false;     // editor: frame index runs backwards
     bool reverseAudio = false;     // feed source backwards
     bool kime = false;             // accent / phrase-peak note
+    int assetIdx = 0;
     uint64_t serial = 0;           // trigger order (for stealing / display)
     int latency = 0;               // SoundTouch initial latency (samples)
 

@@ -57,6 +57,9 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     setupSlider(vizYSlider, vizYLabel, "Viz Y");
     setupSlider(vizZoomSlider, vizZoomLabel, "Viz Zoom");
     addAndMakeVisible(autoCamButton);
+    assetBox.addItemList(FAGakkiProcessor::assetNames(), 1);
+    addAndMakeVisible(assetBox);
+    addAndMakeVisible(assetRandomButton);
     addAndMakeVisible(noteLabel);
     noteLabel.setJustificationType(juce::Justification::centredRight);
 
@@ -80,6 +83,9 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     vizYAtt = std::make_unique<SliderAtt>(proc.apvts, "vizY", vizYSlider);
     vizZoomAtt = std::make_unique<SliderAtt>(proc.apvts, "vizZoom", vizZoomSlider);
     autoCamAtt = std::make_unique<ButtonAtt>(proc.apvts, "autoCam", autoCamButton);
+    assetAtt = std::make_unique<ComboAtt>(proc.apvts, "assetChoice", assetBox);
+    assetRandomAtt = std::make_unique<ButtonAtt>(proc.apvts, "assetRandom",
+                                                 assetRandomButton);
 
     setResizable(true, true);
     setResizeLimits(480, 380, 1600, 1200);
@@ -99,7 +105,7 @@ void FAGakkiEditor::pollEvents()
         if (e.kind.load() == 1)
             vizNotes[serial] = { e.note.load(), e.atSample.load(), -1,
                                  e.vel.load(), e.flip.load(), false,
-                                 e.kime.load() };
+                                 e.kime.load(), false, e.assetIdx.load() };
         else if (auto it = vizNotes.find(serial); it != vizNotes.end())
             it->second.endSample = e.atSample.load();
     }
@@ -138,7 +144,7 @@ void FAGakkiEditor::timerCallback()
         int64_t now = proc.totalSamples.load();
         for (auto& [serial, vn] : vizNotes)
         {
-            if (now - vn.startSample > 48000 * 2) continue;
+            if (now - vn.startSample > 48000 * 6 / 5) continue;
             float t = juce::jlimit(0.0f, 1.0f, (vn.note - 36) / 48.0f);
             sum += t; ++count;
             lo = juce::jmin(lo, t); hi = juce::jmax(hi, t);
@@ -147,19 +153,19 @@ void FAGakkiEditor::timerCallback()
         {
             float centroid = sum / count;          // 0 low .. 1 high
             float spread = hi - lo;
-            autoYaw   += ((centroid - 0.5f) * 1.1f - autoYaw) * 0.04f;
-            autoPitch += ((centroid - 0.5f) * 0.7f - autoPitch) * 0.04f;
-            autoY     += ((0.5f - centroid) * 0.9f - autoY) * 0.04f;
+            autoYaw   += ((centroid - 0.5f) * 1.1f - autoYaw) * 0.12f;
+            autoPitch += ((centroid - 0.5f) * 0.7f - autoPitch) * 0.12f;
+            autoY     += ((0.5f - centroid) * 0.9f - autoY) * 0.12f;
             float targetZoom = juce::jlimit(0.65f, 1.45f,
                                             0.82f / (spread + 0.30f));
-            autoZoom  += (targetZoom - autoZoom) * 0.05f;
+            autoZoom  += (targetZoom - autoZoom) * 0.14f;
             // Offsets that put the pitch centroid dead centre.
             bool vertical = proc.apvts.getRawParameterValue("scrollDir")
                                 ->load() < 0.5f;
             float targetOffX = vertical ? (0.5f - centroid) : 0.0f;
             float targetOffY = vertical ? 0.0f : (centroid - 0.5f);
-            autoOffX += (targetOffX - autoOffX) * 0.06f;
-            autoOffY += (targetOffY - autoOffY) * 0.06f;
+            autoOffX += (targetOffX - autoOffX) * 0.20f;
+            autoOffY += (targetOffY - autoOffY) * 0.20f;
         }
     }
     std::vector<Tile> tiles;
@@ -169,11 +175,12 @@ void FAGakkiEditor::timerCallback()
         if (note < 0) continue;
         double pos = proc.voicePos[i].load();
         if (proc.voiceReverse[i].load())
-            pos = juce::jmax(0.0, proc.asset.duration - pos);
-        tiles.push_back({ note, proc.asset.frameIndexAt(pos),
+            pos = juce::jmax(0.0, proc.assetFor(proc.voiceAssetIdx[i].load()).duration - pos);
+        int aIdx = proc.voiceAssetIdx[i].load();
+        tiles.push_back({ note, proc.assetFor(aIdx).frameIndexAt(pos),
                           proc.voiceFlip[i].load(),
                           (int) (proc.voiceVel[i].load() * 100.0f),
-                          proc.voiceKime[i].load() });
+                          proc.voiceKime[i].load(), aIdx });
     }
     std::sort(tiles.begin(), tiles.end(),
               [](const Tile& a, const Tile& b) { return a.note < b.note; });
@@ -229,11 +236,12 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     };
     auto drawFrame = [this, &g, motion, &rollY, &videoArea]
         (int frameIdx, juce::Rectangle<int> cell, bool flip, int note, float vel,
-         bool fullRoll)
+         bool fullRoll, int assetIdx)
     {
-        if (frameIdx < 0 || frameIdx >= (int) proc.asset.frames.size())
+        const auto& asset = proc.assetFor(assetIdx);
+        if (frameIdx < 0 || frameIdx >= (int) asset.frames.size())
             return;
-        auto img = proc.asset.frames[(size_t) frameIdx];
+        auto img = asset.frames[(size_t) frameIdx];
         auto dest = cell.toFloat().reduced(1.0f);
         float scale = juce::jmin(dest.getWidth() / (float) img.getWidth(),
                                  dest.getHeight() / (float) img.getHeight());
@@ -268,8 +276,9 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     if (shownTiles.empty())
     {
         smoothY.clear();
-        if (! proc.asset.frames.empty())
-            drawFrame(0, videoArea, false, 60, 0.0f, false);
+        if (! proc.assets.empty() && ! proc.assets[0].frames.empty())
+            drawFrame(0, videoArea, false, 60, 0.0f, false,
+                      (int) proc.apvts.getRawParameterValue("assetChoice")->load());
         else
         {
             g.setColour(juce::Colours::grey);
@@ -283,7 +292,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     if (n == 1)
     {
         auto& t = shownTiles[0];
-        drawFrame(t.frame, videoArea, t.flip, t.note, t.velPct / 100.0f, true);
+        drawFrame(t.frame, videoArea, t.flip, t.note, t.velPct / 100.0f, true, t.assetIdx);
         return;
     }
     int cols = (int) std::ceil(std::sqrt((double) n));
@@ -299,7 +308,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         drawFrame(t.frame,
                   { videoArea.getX() + xOff + c * cellW,
                     videoArea.getY() + r * cellH, cellW, cellH },
-                  t.flip, t.note, t.velPct / 100.0f, false);
+                  t.flip, t.note, t.velPct / 100.0f, false, t.assetIdx);
     }
 }
 
@@ -310,6 +319,8 @@ void FAGakkiEditor::resized()
     area.removeFromTop(area.getHeight() - controlHeight);
 
     auto top = area.removeFromTop(30);
+    assetBox.setBounds(top.removeFromLeft(130));
+    assetRandomButton.setBounds(top.removeFromLeft(84));
     rootLockButton.setBounds(top.removeFromLeft(110));
     loopButton.setBounds(top.removeFromLeft(70));
     flipBox.setBounds(top.removeFromLeft(150).withTrimmedLeft(44));
@@ -421,27 +432,16 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         if (past && vn.endSample >= 0) { it = vizNotes.erase(it); continue; }
         ++it;
 
-        // Neon trail behind the tile.
-        juce::Rectangle<float> trail;
-        if (vertical) trail = { cx - tileW * 0.32f, cy - trailLen, tileW * 0.64f, trailLen };
-        else          trail = { cx, cy - tileH * 0.32f, trailLen, tileH * 0.64f };
-        auto grad = vertical
-            ? juce::ColourGradient(neon.withAlpha(0.55f), cx, cy,
-                                   neon.withAlpha(0.0f), cx, cy - trailLen, false)
-            : juce::ColourGradient(neon.withAlpha(0.55f), cx, cy,
-                                   neon.withAlpha(0.0f), cx + trailLen, cy, false);
-        g.setGradientFill(grad);
-        g.fillRoundedRectangle(trail, 6.0f);
-
         // The asset tile itself, with glow frame.
         float kimeScale = vn.kime ? 1.25f : 1.0f;
         auto r = juce::Rectangle<float>(tileW * kimeScale, tileH * kimeScale)
                      .withCentre({ cx, cy });
-        if (! proc.asset.frames.empty())
+        const auto& asset = proc.assetFor(vn.assetIdx);
+        if (! asset.frames.empty())
         {
-            double pos = std::fmod(age, proc.asset.duration);
-            int frameIdx = proc.asset.frameIndexAt(pos);
-            auto img = proc.asset.frames[(size_t) frameIdx];
+            double pos = std::fmod(age, asset.duration);
+            int frameIdx = asset.frameIndexAt(pos);
+            auto img = asset.frames[(size_t) frameIdx];
             g.setOpacity(1.0f);
             if (vn.flip)
             {
@@ -596,18 +596,12 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         float fade = juce::jlimit(0.0f, 1.0f, (float) zNorm / 0.06f)
                      * juce::jlimit(0.0f, 1.0f, (float) (1.15 - zNorm) / 0.35f);
 
-        // Neon trail stretching back into space.
-        float trailZ = juce::jmax(0.06f, z - 0.55f); // trail back toward camera
-        float tx = cx + wx * focal / trailZ * 0.42f;
-        float ty = cy + wy * focal / trailZ * 0.42f;
-        g.setColour(neon.withAlpha(0.5f * fade));
-        g.drawLine(tx, ty, px, py, juce::jmax(1.0f, tileW * 0.10f));
-
         auto r = juce::Rectangle<float>(tileW, tileH).withCentre({ px, py });
-        if (! proc.asset.frames.empty() && fade > 0.02f)
+        const auto& asset = proc.assetFor(vn.assetIdx);
+        if (! asset.frames.empty() && fade > 0.02f)
         {
-            double pos = std::fmod(age, proc.asset.duration);
-            auto img = proc.asset.frames[(size_t) proc.asset.frameIndexAt(pos)];
+            double pos = std::fmod(age, asset.duration);
+            auto img = asset.frames[(size_t) asset.frameIndexAt(pos)];
             g.setOpacity(fade);
             if (vn.flip)
             {

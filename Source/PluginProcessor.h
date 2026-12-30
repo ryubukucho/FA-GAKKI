@@ -33,7 +33,15 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState apvts;
-    Asset asset;
+    std::vector<Asset> assets;
+    const Asset& assetFor(int idx) const
+    {
+        return assets[(size_t) juce::jlimit(0, (int) assets.size() - 1, idx)];
+    }
+    static juce::StringArray assetNames()
+    {
+        return { juce::String::fromUTF8("FuckâYou") };
+    }
 
     // For the editor (written on audio thread, read on message thread)
     std::atomic<double> playheadSeconds { 0.0 };
@@ -50,7 +58,8 @@ public:
                        std::atomic<int64_t> atSample{0};
                        std::atomic<float> vel{0.0f};
                        std::atomic<bool> flip{false};
-                       std::atomic<bool> kime{false}; };
+                       std::atomic<bool> kime{false};
+                       std::atomic<int> assetIdx{0}; };
     static constexpr int maxEvents = 128;
     NoteEvent events[maxEvents];
     std::atomic<int> eventWrite { 0 };
@@ -59,6 +68,7 @@ public:
     std::atomic<bool> voiceFlip[maxVoices];
     std::atomic<bool> voiceReverse[maxVoices];
     std::atomic<bool> voiceKime[maxVoices];
+    std::atomic<int> voiceAssetIdx[maxVoices];
     std::atomic<float> voiceVel[maxVoices];
 
 private:
@@ -68,7 +78,8 @@ private:
     uint64_t nextSerial = 1;
     int64_t sampleCounter = 0;
     void pushEvent(int note, int kind, uint64_t serial, float vel, bool flip,
-                   bool kime = false);
+                   bool kime = false, int assetIdx = 0);
+    juce::Random rng;
     int64_t lastNoteOnSample = -1;
     int lastNoteNumber = -1;
     bool flipState = false;

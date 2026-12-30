@@ -14,16 +14,22 @@ FAGakkiProcessor::FAGakkiProcessor()
         voiceReverse[i].store(false);
         voiceKime[i].store(false);
         voiceVel[i].store(0.0f);
+        voiceAssetIdx[i].store(0);
     }
-    asset.load();
+    assets.emplace_back();
+    assets[0].load();
     if (auto* p = apvts.getParameter("fineCents"))
-        p->setValueNotifyingHost(p->convertTo0to1((float) asset.rootCents));
+        p->setValueNotifyingHost(p->convertTo0to1((float) assets[0].rootCents));
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout
 FAGakkiProcessor::createLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { "assetChoice", 1 }, "Asset", assetNames(), 0));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { "assetRandom", 1 }, "Asset Random", false));
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "rootLock", 1 }, "Root Lock", false));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -94,7 +100,7 @@ void FAGakkiProcessor::prepareToPlay(double sr, int)
 {
     sampleRate = sr;
     for (auto& v : voices)
-        v.prepare(sr, &asset);
+        v.prepare(sr, &assets[0]);
     setLatencySamples(voices[0].latency);
     for (int ch = 0; ch < 2; ++ch)
     {
@@ -112,8 +118,8 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const int numSamples = buffer.getNumSamples();
 
     const bool rootLock = apvts.getRawParameterValue("rootLock")->load() > 0.5f;
-    const float rootSemitones = (float) asset.rootNote
-        + apvts.getRawParameterValue("fineCents")->load() * 0.01f;
+    const float fineSemitones =
+        apvts.getRawParameterValue("fineCents")->load() * 0.01f;
     const bool loop = apvts.getRawParameterValue("loop")->load() > 0.5f;
     const float releaseMs = apvts.getRawParameterValue("release")->load();
     const float gainDb = apvts.getRawParameterValue("gain")->load();
@@ -157,8 +163,14 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             bool flip = false;
             if (flipMode == 1) { flip = flipState; flipState = ! flipState; }
             else if (flipMode == 2) flip = true;
+            int assetIdx = (int) apvts.getRawParameterValue("assetChoice")->load();
+            if (apvts.getRawParameterValue("assetRandom")->load() > 0.5f
+                && assets.size() > 1)
+                assetIdx = rng.nextInt((int) assets.size());
+            voices[idx].asset = &assetFor(assetIdx);
+            voices[idx].assetIdx = assetIdx;
             const float effRoot = rootLock ? (float) msg.getNoteNumber()
-                                           : rootSemitones;
+                : (float) assetFor(assetIdx).rootNote + fineSemitones;
             voices[idx].trigger(msg.getNoteNumber(),
                                 msg.getFloatVelocity(),
                                 effRoot, loop, 3.0f,
@@ -187,7 +199,8 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                 lastNoteNumber = msg.getNoteNumber();
             }
             pushEvent(msg.getNoteNumber(), 1, voices[idx].serial,
-                      msg.getFloatVelocity(), flip, voices[idx].kime);
+                      msg.getFloatVelocity(), flip, voices[idx].kime,
+                      assetIdx);
             currentNote.store(msg.getNoteNumber());
         }
         else if (msg.isNoteOff())
@@ -277,6 +290,7 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         voiceFlip[i].store(v.active && v.flip);
         voiceReverse[i].store(v.active && v.reverseVideo);
         voiceKime[i].store(v.active && v.kime);
+        voiceAssetIdx[i].store(v.assetIdx);
         voiceVel[i].store(v.active ? v.velocityGain : 0.0f);
         if (v.active)
         {
@@ -294,7 +308,7 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 }
 
 void FAGakkiProcessor::pushEvent(int note, int kind, uint64_t serial,
-                                 float vel, bool flip, bool kime)
+                                 float vel, bool flip, bool kime, int assetIdx)
 {
     int idx = eventWrite.load() % maxEvents;
     auto& e = events[idx];
@@ -305,6 +319,7 @@ void FAGakkiProcessor::pushEvent(int note, int kind, uint64_t serial,
     e.vel.store(vel);
     e.flip.store(flip);
     e.kime.store(kime);
+    e.assetIdx.store(assetIdx);
     eventWrite.store(eventWrite.load() + 1);
 }
 

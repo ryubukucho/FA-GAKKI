@@ -22,10 +22,10 @@ int main(int argc, char* argv[])
         else if (arg == "--delay") setParam("delayMix", 0.5f);
     }
     proc.prepareToPlay(sr, block);
-    const int root = proc.asset.rootNote;
-    std::cout << "asset: " << proc.asset.frames.size() << " frames, "
-              << proc.asset.duration << "s, root " << root
-              << " cents " << proc.asset.rootCents
+    const int root = proc.assets[0].rootNote;
+    std::cout << "asset: " << proc.assets[0].frames.size() << " frames, "
+              << proc.assets[0].duration << "s, root " << root
+              << " cents " << proc.assets[0].rootCents
               << ", latency " << proc.getLatencySamples() << "\n";
 
     // notes: (startSec, note, durSec)

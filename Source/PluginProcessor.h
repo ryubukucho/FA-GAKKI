@@ -49,7 +49,8 @@ public:
                        std::atomic<uint64_t> serial{0};
                        std::atomic<int64_t> atSample{0};
                        std::atomic<float> vel{0.0f};
-                       std::atomic<bool> flip{false}; };
+                       std::atomic<bool> flip{false};
+                       std::atomic<bool> kime{false}; };
     static constexpr int maxEvents = 128;
     NoteEvent events[maxEvents];
     std::atomic<int> eventWrite { 0 };
@@ -57,6 +58,7 @@ public:
 
     std::atomic<bool> voiceFlip[maxVoices];
     std::atomic<bool> voiceReverse[maxVoices];
+    std::atomic<bool> voiceKime[maxVoices];
     std::atomic<float> voiceVel[maxVoices];
 
 private:
@@ -65,7 +67,10 @@ private:
     Voice voices[maxVoices];
     uint64_t nextSerial = 1;
     int64_t sampleCounter = 0;
-    void pushEvent(int note, int kind, uint64_t serial, float vel, bool flip);
+    void pushEvent(int note, int kind, uint64_t serial, float vel, bool flip,
+                   bool kime = false);
+    int64_t lastNoteOnSample = -1;
+    int lastNoteNumber = -1;
     bool flipState = false;
 
     // Master EQ / drive / delay state

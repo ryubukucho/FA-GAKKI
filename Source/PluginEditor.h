@@ -16,19 +16,22 @@ private:
     void timerCallback() override;
 
     FAGakkiProcessor& proc;
-    struct Tile { int note; int frame; bool flip; int velPct;
+    struct Tile { int note; int frame; bool flip; int velPct; bool kime;
                   bool operator== (const Tile& o) const
                   { return note == o.note && frame == o.frame
-                        && flip == o.flip && velPct == o.velPct; } };
+                        && flip == o.flip && velPct == o.velPct
+                        && kime == o.kime; } };
     std::vector<Tile> shownTiles; // sorted by note; empty = idle frame
     std::map<int, float> smoothY;  // note -> smoothed tile centre Y (px)
 
     // Visualizer state
     struct VizNote { int note; int64_t startSample; int64_t endSample; // -1 = held
-                     float vel; bool flip; bool hitFired; };
+                     float vel; bool flip; bool hitFired; bool kime; };
     std::map<uint64_t, VizNote> vizNotes;
     int lastEventRead = 0;
     struct Particle { float x, y, vx, vy, life; juce::Colour colour; };
+    struct Ring { float x, y, radius, life; juce::Colour colour; };
+    std::vector<Ring> rings;
     std::vector<Particle> particles;
     void pollEvents();
     void paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area);

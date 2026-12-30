@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 
 static constexpr int controlHeight = 214;
+static void drawSparkles(juce::Graphics& g, juce::Rectangle<int> area);
 
 FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     : AudioProcessorEditor(&p), proc(p)
@@ -76,7 +77,8 @@ void FAGakkiEditor::pollEvents()
         uint64_t serial = e.serial.load();
         if (e.kind.load() == 1)
             vizNotes[serial] = { e.note.load(), e.atSample.load(), -1,
-                                 e.vel.load(), e.flip.load(), false };
+                                 e.vel.load(), e.flip.load(), false,
+                                 e.kime.load() };
         else if (auto it = vizNotes.find(serial); it != vizNotes.end())
             it->second.endSample = e.atSample.load();
     }
@@ -95,7 +97,8 @@ void FAGakkiEditor::timerCallback()
             pos = juce::jmax(0.0, proc.asset.duration - pos);
         tiles.push_back({ note, proc.asset.frameIndexAt(pos),
                           proc.voiceFlip[i].load(),
-                          (int) (proc.voiceVel[i].load() * 100.0f) });
+                          (int) (proc.voiceVel[i].load() * 100.0f),
+                          proc.voiceKime[i].load() });
     }
     std::sort(tiles.begin(), tiles.end(),
               [](const Tile& a, const Tile& b) { return a.note < b.note; });
@@ -184,6 +187,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     {
         auto& t = shownTiles[0];
         drawFrame(t.frame, videoArea, t.flip, t.note, t.velPct / 100.0f, true);
+        if (t.kime) drawSparkles(g, videoArea);
         return;
     }
     int cols = (int) std::ceil(std::sqrt((double) n));
@@ -229,6 +233,21 @@ void FAGakkiEditor::resized()
     displayBox.setBounds(vizRow.removeFromLeft(210).withTrimmedLeft(58));
     scrollBox.setBounds(vizRow.removeFromLeft(190).withTrimmedLeft(52));
     vizSpeedSlider.setBounds(vizRow.withTrimmedLeft(64));
+}
+
+static void drawSparkles(juce::Graphics& g, juce::Rectangle<int> area)
+{
+    juce::Random rng((int) juce::Time::getMillisecondCounter() / 90);
+    for (int i = 0; i < 26; ++i)
+    {
+        float x = area.getX() + rng.nextFloat() * area.getWidth();
+        float y = area.getY() + rng.nextFloat() * area.getHeight();
+        float r = 3.0f + rng.nextFloat() * 9.0f;
+        g.setColour(juce::Colour(0xffffd54f).withAlpha(0.55f + rng.nextFloat() * 0.45f));
+        juce::Path star;
+        star.addStar({ x, y }, 4, r * 0.28f, r, rng.nextFloat());
+        g.fillPath(star);
+    }
 }
 
 void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area)
@@ -293,6 +312,15 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         bool past = vertical ? (cy - trailLen > area.getBottom() + tileH)
                              : (cx + trailLen < area.getX() - tileW);
         bool crossed = vertical ? (cy >= hitPos) : (cx <= hitPos);
+        // Kime notes fly away after crossing: accelerate, drift, spin.
+        float flyT = 0.0f;
+        if (vn.kime && crossed)
+        {
+            flyT = (float) juce::jmax(0.0, age - 1.2 / speed);
+            float boost = flyT * flyT * 420.0f;
+            if (vertical) { cy += boost; cx += flyT * 90.0f; }
+            else          { cx -= boost; cy -= flyT * 90.0f; }
+        }
         if (past && vn.endSample >= 0) { it = vizNotes.erase(it); continue; }
         ++it;
 
@@ -309,7 +337,9 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         g.fillRoundedRectangle(trail, 6.0f);
 
         // The asset tile itself, with glow frame.
-        auto r = juce::Rectangle<float>(tileW, tileH).withCentre({ cx, cy });
+        float kimeScale = vn.kime ? 1.25f : 1.0f;
+        auto r = juce::Rectangle<float>(tileW * kimeScale, tileH * kimeScale)
+                     .withCentre({ cx, cy });
         for (int i = 3; i >= 1; --i)
         {
             g.setColour(neon.withAlpha(0.10f + 0.08f * vn.vel));
@@ -334,23 +364,42 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
                 g.drawImage(img, r, juce::RectanglePlacement::fillDestination);
             }
         }
-        g.setColour(neon);
-        g.drawRoundedRectangle(r, 6.0f, 1.6f);
+        g.setColour(vn.kime ? juce::Colour(0xffffd54f) : neon);
+        g.drawRoundedRectangle(r, 6.0f, vn.kime ? 2.6f : 1.6f);
+        if (vn.kime)
+            drawSparkles(g, r.expanded(26.0f).toNearestInt());
 
         // Particle burst when the head crosses the hit line.
         if (crossed && ! vn.hitFired)
         {
             vn.hitFired = true;
-            for (int i = 0; i < 14; ++i)
+            if (vn.kime)
+                rings.push_back({ vertical ? cx : hitPos,
+                                  vertical ? hitPos : cy, 6.0f, 1.0f,
+                                  juce::Colour(0xffffd54f) });
+            for (int i = 0; i < (vn.kime ? 46 : 14); ++i)
             {
                 float ang = rng.nextFloat() * juce::MathConstants<float>::twoPi;
-                float spd = 0.6f + rng.nextFloat() * 2.4f;
+                float spd = (0.6f + rng.nextFloat() * 2.4f)
+                            * (vn.kime ? 2.2f : 1.0f);
                 particles.push_back({ vertical ? cx : hitPos,
                                       vertical ? hitPos : cy,
                                       std::cos(ang) * spd, std::sin(ang) * spd,
                                       1.0f, neon });
             }
         }
+    }
+
+    // Shockwave rings (kime explosions).
+    for (auto it = rings.begin(); it != rings.end();)
+    {
+        it->radius += 7.0f;
+        it->life -= 0.045f;
+        if (it->life <= 0.0f) { it = rings.erase(it); continue; }
+        g.setColour(it->colour.withAlpha(it->life * 0.8f));
+        g.drawEllipse(it->x - it->radius, it->y - it->radius,
+                      it->radius * 2.0f, it->radius * 2.0f, 3.0f);
+        ++it;
     }
 
     // Particles.

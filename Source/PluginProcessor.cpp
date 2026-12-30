@@ -12,6 +12,7 @@ FAGakkiProcessor::FAGakkiProcessor()
         voiceSerial[i].store(0);
         voiceFlip[i].store(false);
         voiceReverse[i].store(false);
+        voiceKime[i].store(false);
         voiceVel[i].store(0.0f);
     }
     asset.load();
@@ -149,8 +150,30 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                                 effRoot, loop, 3.0f,
                                 flip, reverseMode >= 1, reverseMode >= 2);
             voices[idx].serial = nextSerial++;
+            // Kime (accent / phrase-peak) detection: loud, after a gap,
+            // big leap, or on a downbeat.
+            {
+                double gapSec = lastNoteOnSample >= 0
+                    ? (sampleCounter - lastNoteOnSample) / sampleRate : 1.0;
+                int leap = lastNoteNumber >= 0
+                    ? std::abs(msg.getNoteNumber() - lastNoteNumber) : 0;
+                int score = 0;
+                if (msg.getFloatVelocity() >= 0.92f) ++score;
+                if (gapSec >= 0.6) ++score;
+                if (leap >= 9) ++score;
+                if (auto* ph = getPlayHead())
+                    if (auto posInfo = ph->getPosition())
+                        if (auto ppq = posInfo->getPpqPosition())
+                        {
+                            double frac = *ppq - std::floor(*ppq);
+                            if (frac < 0.06 || frac > 0.94) ++score;
+                        }
+                voices[idx].kime = score >= 2 || msg.getFloatVelocity() >= 0.98f;
+                lastNoteOnSample = sampleCounter;
+                lastNoteNumber = msg.getNoteNumber();
+            }
             pushEvent(msg.getNoteNumber(), 1, voices[idx].serial,
-                      msg.getFloatVelocity(), flip);
+                      msg.getFloatVelocity(), flip, voices[idx].kime);
             currentNote.store(msg.getNoteNumber());
         }
         else if (msg.isNoteOff())
@@ -239,6 +262,7 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         voiceSerial[i].store(v.serial);
         voiceFlip[i].store(v.active && v.flip);
         voiceReverse[i].store(v.active && v.reverseVideo);
+        voiceKime[i].store(v.active && v.kime);
         voiceVel[i].store(v.active ? v.velocityGain : 0.0f);
         if (v.active)
         {
@@ -256,7 +280,7 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 }
 
 void FAGakkiProcessor::pushEvent(int note, int kind, uint64_t serial,
-                                 float vel, bool flip)
+                                 float vel, bool flip, bool kime)
 {
     int idx = eventWrite.load() % maxEvents;
     auto& e = events[idx];
@@ -266,6 +290,7 @@ void FAGakkiProcessor::pushEvent(int note, int kind, uint64_t serial,
     e.atSample.store(sampleCounter);
     e.vel.store(vel);
     e.flip.store(flip);
+    e.kime.store(kime);
     eventWrite.store(eventWrite.load() + 1);
 }
 

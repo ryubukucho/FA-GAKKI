@@ -635,10 +635,11 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
     if (proc.apvts.getRawParameterValue("bgOn")->load() > 0.5f)
         g.fillAll(juce::Colour(0xff02030a));
 
+    const bool bgOn = proc.apvts.getRawParameterValue("bgOn")->load() > 0.5f;
     // Warp starfield streaming past the camera.
     double tNow = now / sr;
     juce::Random starRng(12345);
-    for (int i = 0; i < 220; ++i)
+    for (int i = 0; bgOn && i < 220; ++i)
     {
         float sx = starRng.nextFloat() * 2.0f - 1.0f;
         float sy = starRng.nextFloat() * 2.0f - 1.0f;
@@ -658,7 +659,7 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
     }
 
     // Receding tunnel rings for depth.
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; bgOn && i < 7; ++i)
     {
         float z = 0.18f + i * 0.16f
                   - std::fmod((float) (tNow * 0.14 * speed), 0.16f);

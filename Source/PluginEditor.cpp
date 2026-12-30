@@ -494,20 +494,6 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
 {
     const bool vertical =
         proc.apvts.getRawParameterValue("scrollDir")->load() < 0.5f;
-    {
-        bool autoCam = proc.apvts.getRawParameterValue("autoCam")->load() > 0.5f;
-        float vizY = autoCam ? autoY
-                             : proc.apvts.getRawParameterValue("vizY")->load();
-        float vizZoom = autoCam ? autoZoom
-                                : proc.apvts.getRawParameterValue("vizZoom")->load();
-        auto centre = area.getCentre().toFloat();
-        float offX = autoCam ? autoOffX * area.getWidth() * vizZoom : 0.0f;
-        float offY = autoCam ? autoOffY * area.getHeight() * vizZoom
-                             : vizY * area.getHeight() * 0.4f;
-        g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
-                           .scaled(vizZoom)
-                           .translated(centre.x + offX, centre.y + offY));
-    }
     const float speed = proc.apvts.getRawParameterValue("vizSpeed")->load();
     const double sr = 48000.0;
     const int64_t now = proc.totalSamples.load();
@@ -530,6 +516,20 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
                                                juce::Colour(0xff14161a),
                                                area.getBottomLeft().toFloat(), true));
         g.fillRect(area);
+    }
+    {
+        bool autoCam = proc.apvts.getRawParameterValue("autoCam")->load() > 0.5f;
+        float vizY = autoCam ? autoY
+                             : proc.apvts.getRawParameterValue("vizY")->load();
+        float vizZoom = autoCam ? autoZoom
+                                : proc.apvts.getRawParameterValue("vizZoom")->load();
+        auto centre = area.getCentre().toFloat();
+        float offX = autoCam ? autoOffX * area.getWidth() * vizZoom : 0.0f;
+        float offY = autoCam ? autoOffY * area.getHeight() * vizZoom
+                             : vizY * area.getHeight() * 0.4f;
+        g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
+                           .scaled(vizZoom)
+                           .translated(centre.x + offX, centre.y + offY));
     }
     const float hitPos = vertical ? area.getY() + area.getHeight() * 0.60f
                                   : area.getX() + area.getWidth() * 0.40f;

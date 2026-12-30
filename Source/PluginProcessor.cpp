@@ -10,10 +10,11 @@ FAGakkiProcessor::FAGakkiProcessor()
         voiceNote[i].store(-1);
         voicePos[i].store(0.0);
         voiceSerial[i].store(0);
+        voiceFlip[i].store(false);
+        voiceReverse[i].store(false);
+        voiceVel[i].store(0.0f);
     }
     asset.load();
-    if (auto* p = apvts.getParameter("rootNote"))
-        p->setValueNotifyingHost(p->convertTo0to1((float) asset.rootNote));
     if (auto* p = apvts.getParameter("fineCents"))
         p->setValueNotifyingHost(p->convertTo0to1((float) asset.rootCents));
 }
@@ -22,8 +23,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout
 FAGakkiProcessor::createLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
-    params.push_back(std::make_unique<juce::AudioParameterInt>(
-        juce::ParameterID { "rootNote", 1 }, "Root Note", 24, 96, 57));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { "rootLock", 1 }, "Root Lock", false));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "fineCents", 1 }, "Fine (cents)",
         juce::NormalisableRange<float>(-100.0f, 100.0f, 1.0f), 0.0f));
@@ -35,6 +36,27 @@ FAGakkiProcessor::createLayout()
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "gain", 1 }, "Gain",
         juce::NormalisableRange<float>(-24.0f, 12.0f, 0.1f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { "flipMode", 1 }, "Flip",
+        juce::StringArray { "Off", "Alternate", "Always" }, 1));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { "reverseMode", 1 }, "Reverse",
+        juce::StringArray { "Off", "Video", "Audio+Video" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "motion", 1 }, "Motion",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "hpf", 1 }, "HPF (Hz)",
+        juce::NormalisableRange<float>(20.0f, 2000.0f, 1.0f, 0.35f), 20.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "lpf", 1 }, "LPF (Hz)",
+        juce::NormalisableRange<float>(200.0f, 20000.0f, 1.0f, 0.35f), 20000.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "drive", 1 }, "Drive",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "delayMix", 1 }, "Delay Mix",
+        juce::NormalisableRange<float>(0.0f, 0.8f, 0.01f), 0.0f));
     return { params.begin(), params.end() };
 }
 
@@ -50,6 +72,12 @@ void FAGakkiProcessor::prepareToPlay(double sr, int)
     for (auto& v : voices)
         v.prepare(sr, &asset);
     setLatencySamples(voices[0].latency);
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        hpState[ch] = hpPrevIn[ch] = lpState[ch] = 0.0f;
+        delayBuf[ch].assign((size_t) (sr * 2.0), 0.0f);
+    }
+    delayPos = 0;
 }
 
 void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
@@ -59,11 +87,14 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     buffer.clear();
     const int numSamples = buffer.getNumSamples();
 
-    const float rootSemitones = apvts.getRawParameterValue("rootNote")->load()
+    const bool rootLock = apvts.getRawParameterValue("rootLock")->load() > 0.5f;
+    const float rootSemitones = (float) asset.rootNote
         + apvts.getRawParameterValue("fineCents")->load() * 0.01f;
     const bool loop = apvts.getRawParameterValue("loop")->load() > 0.5f;
     const float releaseMs = apvts.getRawParameterValue("release")->load();
     const float gainDb = apvts.getRawParameterValue("gain")->load();
+    const int flipMode = (int) apvts.getRawParameterValue("flipMode")->load();
+    const int reverseMode = (int) apvts.getRawParameterValue("reverseMode")->load();
 
     int pos = 0;
     auto renderUpTo = [&](int end)
@@ -99,9 +130,15 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                     if (voices[i].serial < voices[idx].serial)
                         idx = i;
             }
+            bool flip = false;
+            if (flipMode == 1) { flip = flipState; flipState = ! flipState; }
+            else if (flipMode == 2) flip = true;
+            const float effRoot = rootLock ? (float) msg.getNoteNumber()
+                                           : rootSemitones;
             voices[idx].trigger(msg.getNoteNumber(),
                                 msg.getFloatVelocity(),
-                                rootSemitones, loop, 3.0f);
+                                effRoot, loop, 3.0f,
+                                flip, reverseMode >= 1, reverseMode >= 2);
             voices[idx].serial = nextSerial++;
             currentNote.store(msg.getNoteNumber());
         }
@@ -119,6 +156,60 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     }
     renderUpTo(numSamples);
 
+    // ---- Master EQ / drive / delay ----
+    {
+        const float hpfHz = apvts.getRawParameterValue("hpf")->load();
+        const float lpfHz = apvts.getRawParameterValue("lpf")->load();
+        const float drive = apvts.getRawParameterValue("drive")->load();
+        const float delayMix = apvts.getRawParameterValue("delayMix")->load();
+        const float hpA = (float) std::exp(-2.0 * juce::MathConstants<double>::pi
+                                           * hpfHz / sampleRate);
+        const float lpA = 1.0f - (float) std::exp(-2.0 * juce::MathConstants<double>::pi
+                                                   * lpfHz / sampleRate);
+        double bpm = 120.0;
+        if (auto* ph = getPlayHead())
+            if (auto posInfo = ph->getPosition())
+                if (auto b = posInfo->getBpm()) bpm = *b;
+        const int delaySamples = juce::jlimit(1, (int) delayBuf[0].size() - 1,
+            (int) (sampleRate * 60.0 / bpm * 0.75)); // dotted eighth
+        const int nCh = juce::jmin(2, buffer.getNumChannels());
+        for (int i = 0; i < numSamples; ++i)
+        {
+            for (int ch = 0; ch < nCh; ++ch)
+            {
+                float x = buffer.getSample(ch, i);
+                // one-pole high-pass then low-pass
+                float hp = hpA * (hpState[ch] + x - hpPrevIn[ch]);
+                hpPrevIn[ch] = x;
+                hpState[ch] = hp;
+                lpState[ch] += lpA * (hp - lpState[ch]);
+                x = lpState[ch];
+                if (drive > 0.001f)
+                {
+                    float sat = std::tanh(x * (1.0f + drive * 8.0f))
+                                / (1.0f + drive * 2.0f);
+                    x = x + (sat - x) * juce::jmin(1.0f, drive * 1.5f);
+                    if (drive > 0.5f) // bit-crush in the top half
+                    {
+                        float steps = std::pow(2.0f, 16.0f - (drive - 0.5f) * 24.0f);
+                        float crushed = std::round(x * steps) / steps;
+                        x = x + (crushed - x) * (drive - 0.5f) * 2.0f;
+                    }
+                }
+                if (delayMix > 0.001f)
+                {
+                    auto& db = delayBuf[ch];
+                    int readPos = delayPos - delaySamples;
+                    if (readPos < 0) readPos += (int) db.size();
+                    float wet = db[(size_t) readPos];
+                    db[(size_t) delayPos] = x + wet * 0.35f;
+                    x += wet * delayMix;
+                }
+                buffer.setSample(ch, i, x);
+            }
+            if (++delayPos >= (int) delayBuf[0].size()) delayPos = 0;
+        }
+    }
     buffer.applyGain(juce::Decibels::decibelsToGain(gainDb));
 
     bool anyActive = false;
@@ -130,6 +221,9 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         voiceNote[i].store(v.active ? v.note : -1);
         voicePos[i].store(v.active ? v.positionSeconds() : 0.0);
         voiceSerial[i].store(v.serial);
+        voiceFlip[i].store(v.active && v.flip);
+        voiceReverse[i].store(v.active && v.reverseVideo);
+        voiceVel[i].store(v.active ? v.velocityGain : 0.0f);
         if (v.active)
         {
             anyActive = true;

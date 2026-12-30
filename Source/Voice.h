@@ -23,6 +23,9 @@ struct Voice
     int64_t outPos = 0;            // output samples produced since trigger
     bool srcExhausted = false;
     bool loop = false;
+    bool flip = false;             // editor: draw mirrored
+    bool reverseVideo = false;     // editor: frame index runs backwards
+    bool reverseAudio = false;     // feed source backwards
     uint64_t serial = 0;           // trigger order (for stealing / display)
     int latency = 0;               // SoundTouch initial latency (samples)
 
@@ -53,13 +56,17 @@ struct Voice
         latency = st.getSetting(SETTING_INITIAL_LATENCY);
     }
 
-    void trigger(int midiNote, float velocity, float rootSemitones, bool shouldLoop, float attackMs)
+    void trigger(int midiNote, float velocity, float rootSemitones, bool shouldLoop, float attackMs,
+                 bool flipFlag = false, bool revVideo = false, bool revAudio = false)
     {
         resetSt();
         st.setPitchSemiTones((float) midiNote - rootSemitones);
         note = midiNote;
         velocityGain = velocity;
         loop = shouldLoop;
+        flip = flipFlag;
+        reverseVideo = revVideo;
+        reverseAudio = revAudio;
         srcPos = 0;
         outPos = 0;
         srcExhausted = false;
@@ -108,6 +115,7 @@ struct Voice
             {
                 double p = srcPos + i * ratio;
                 if (loop) p = std::fmod(p, (double) srcLen);
+                if (reverseAudio) p = (double) (srcLen - 1) - p;
                 int i0 = juce::jlimit(0, srcLen - 2, (int) p);
                 float frac = juce::jlimit(0.0f, 1.0f, (float) (p - i0));
                 int i1 = (i0 + 1) % srcLen;

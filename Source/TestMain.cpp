@@ -9,6 +9,18 @@ int main(int argc, char* argv[])
     FAGakkiProcessor proc;
     const double sr = 48000.0;
     const int block = 512;
+    for (int i = 1; i < argc; ++i)
+    {
+        juce::String arg(argv[i]);
+        auto setParam = [&proc](const char* id, float v) {
+            if (auto* prm = proc.apvts.getParameter(id))
+                prm->setValueNotifyingHost(prm->convertTo0to1(v));
+        };
+        if (arg == "--reverse") setParam("reverseMode", 2.0f);
+        else if (arg == "--rootlock") setParam("rootLock", 1.0f);
+        else if (arg == "--drive") setParam("drive", 0.8f);
+        else if (arg == "--delay") setParam("delayMix", 0.5f);
+    }
     proc.prepareToPlay(sr, block);
     const int root = proc.asset.rootNote;
     std::cout << "asset: " << proc.asset.frames.size() << " frames, "
@@ -22,7 +34,7 @@ int main(int argc, char* argv[])
         {3.0, root, 0.4}, {3.5, root + 5, 0.9}
     };
     double totalSec = 5.0;
-    if (argc > 2) // notes file: "startSec midiNote durSec" per line
+    if (argc > 2 && juce::String(argv[2]).startsWithChar('-') == false)
     {
         notes.clear();
         double lastEnd = 0;

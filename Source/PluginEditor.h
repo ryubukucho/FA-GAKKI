@@ -70,15 +70,16 @@ struct FAGakkiLookAndFeel : juce::LookAndFeel_V4
                       radius * 0.07f);
 
         // Arrow shaft + head, tip at the value direction
-        auto tip = centre + dir * radius * 0.98f;
+        auto tip = centre + dir * radius * 1.0f;
+        float headLen = radius * 0.62f;
+        auto headBase = tip - dir * headLen;
         auto shaftStart = ringCentre + dir * ringR * 0.72f;
         g.setColour(ink);
-        g.drawLine({ shaftStart, tip }, radius * 0.15f);
-        float headLen = radius * 0.52f;
-        auto headBase = tip - dir * headLen;
+        g.drawLine({ shaftStart, headBase + dir * radius * 0.04f },
+                   radius * 0.13f);
         juce::Path head;
-        head.addTriangle(tip, headBase + perp * headLen * 0.62f,
-                         headBase - perp * headLen * 0.62f);
+        head.addTriangle(tip, headBase + perp * headLen * 0.44f,
+                         headBase - perp * headLen * 0.44f);
         g.fillPath(head);
         if (hot)
         {
@@ -189,7 +190,7 @@ private:
     juce::ToggleButton autoCamButton { "Auto Cam" };
     juce::ComboBox assetBox;
     juce::ToggleButton assetRandomButton { "Random" };
-    juce::ToggleButton kimeFxButton { "Kime FX" };
+    juce::ToggleButton kimeFxButton { "Effects" };
     float autoYaw = 0.0f, autoPitch = 0.0f, autoY = 0.0f, autoZoom = 1.0f;
     float autoOffX = 0.0f, autoOffY = 0.0f;
     int lastDisplayMode = -1;

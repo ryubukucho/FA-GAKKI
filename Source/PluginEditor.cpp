@@ -208,9 +208,9 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         g.setColour(juce::Colours::white);
         g.setFont(juce::Font(juce::FontOptions(19.0f)).boldened()
                       .withExtraKerningFactor(0.10f));
-        g.drawText("FA", 16, 6, 44, 28, juce::Justification::left);
+        g.drawText("FA", 16, 6, 36, 28, juce::Justification::left);
         {
-            auto c = juce::Point<float>(66.0f, 24.0f);
+            auto c = juce::Point<float>(56.0f, 24.0f);
             g.setColour(juce::Colours::white);
             g.drawEllipse(juce::Rectangle<float>(13.0f, 13.0f).withCentre(c), 2.6f);
             auto tip = c + juce::Point<float>(11.0f, -11.0f);
@@ -221,11 +221,11 @@ void FAGakkiEditor::paint(juce::Graphics& g)
             g.fillPath(head);
         }
         g.setColour(juce::Colours::white);
-        g.drawText("GAKKI", 84, 6, 120, 28, juce::Justification::left);
+        g.drawText("GAKKI", 72, 6, 120, 28, juce::Justification::left);
         g.setColour(juce::Colour(0xff8a8a92));
         g.setFont(juce::Font(juce::FontOptions(10.5f))
                       .withExtraKerningFactor(0.22f));
-        g.drawText("MAD VIDEO INSTRUMENT", 196, 13, 300, 18,
+        g.drawText("MAD VIDEO INSTRUMENT", 182, 13, 300, 18,
                    juce::Justification::left);
         g.setColour(juce::Colour(0xff2c2c30));
         g.fillRect(0, headerHeight - 1, getWidth(), 1);
@@ -383,30 +383,49 @@ void FAGakkiEditor::resized()
 static void drawKimeBurst(juce::Graphics& g, float cx, float cy, float scale,
                           double tNow)
 {
-    // Flashy backdrop burst behind a kime tile: glow + rotating rays.
-    juce::ColourGradient glow(juce::Colour(0xffffd54f).withAlpha(0.55f),
+    // Effects backdrop: a giant glowing male symbol behind the tile,
+    // slowly rotating and pulsing.
+    float pulse = 1.0f + 0.10f * std::sin((float) tNow * 9.0f);
+    float R = scale * 1.55f * pulse;
+    float ang = -juce::MathConstants<float>::pi * 0.25f
+                + 0.35f * std::sin((float) tNow * 1.6f);
+    juce::Point<float> dir(std::cos(ang), std::sin(ang));
+    juce::Point<float> perp(-dir.y, dir.x);
+    juce::ColourGradient glow(juce::Colour(0xffffd54f).withAlpha(0.50f),
                               cx, cy, juce::Colour(0xffff2ea6).withAlpha(0.0f),
-                              cx + scale * 1.6f, cy, true);
+                              cx + R * 1.5f, cy, true);
     g.setGradientFill(glow);
-    g.fillEllipse(juce::Rectangle<float>(scale * 3.2f, scale * 3.2f)
+    g.fillEllipse(juce::Rectangle<float>(R * 3.0f, R * 3.0f)
                       .withCentre({ cx, cy }));
-    for (int i = 0; i < 16; ++i)
+
+    auto ringCentre = juce::Point<float>(cx, cy) - dir * R * 0.22f;
+    float ringR = R * 0.58f;
+    for (int pass = 0; pass < 3; ++pass)
     {
-        float ang = (float) (tNow * 1.8) + i * juce::MathConstants<float>::pi / 8.0f;
-        float len = scale * (i % 2 == 0 ? 1.9f : 1.25f);
-        juce::Point<float> dir(std::cos(ang), std::sin(ang));
-        juce::Point<float> perp(-dir.y, dir.x);
-        juce::Path ray;
-        ray.addTriangle(juce::Point<float>(cx, cy) + dir * scale * 0.35f,
-                        juce::Point<float>(cx, cy) + dir * len + perp * scale * 0.10f,
-                        juce::Point<float>(cx, cy) + dir * len - perp * scale * 0.10f);
-        g.setColour((i % 2 == 0 ? juce::Colour(0xffffd54f)
-                                : juce::Colour(0xffff2ea6)).withAlpha(0.5f));
-        g.fillPath(ray);
+        float w = R * (0.30f - pass * 0.09f);
+        g.setColour(pass == 2 ? juce::Colour(0xffffe082).withAlpha(0.95f)
+                              : juce::Colour(0xffff2ea6).withAlpha(0.28f));
+        g.drawEllipse(juce::Rectangle<float>(ringR * 2, ringR * 2)
+                          .withCentre(ringCentre), w);
+        auto tip = juce::Point<float>(cx, cy) + dir * R * 1.05f;
+        float headLen = R * 0.62f;
+        auto headBase = tip - dir * headLen;
+        g.drawLine({ ringCentre + dir * ringR * 0.7f, headBase }, w);
+        juce::Path head;
+        head.addTriangle(tip, headBase + perp * headLen * (0.44f + pass * 0.10f),
+                         headBase - perp * headLen * (0.44f + pass * 0.10f));
+        g.fillPath(head);
     }
-    g.setColour(juce::Colour(0xffffff).withAlpha(0.35f));
-    g.drawEllipse(juce::Rectangle<float>(scale * 2.1f, scale * 2.1f)
-                      .withCentre({ cx, cy }), 2.0f);
+    // Sparkle rays around the symbol
+    for (int i = 0; i < 12; ++i)
+    {
+        float a = (float) (tNow * 2.2) + i * juce::MathConstants<float>::pi / 6.0f;
+        juce::Point<float> d(std::cos(a), std::sin(a));
+        g.setColour(juce::Colour(0xffffd54f).withAlpha(0.55f));
+        g.drawLine({ juce::Point<float>(cx, cy) + d * R * 1.15f,
+                     juce::Point<float>(cx, cy) + d * R * (i % 2 ? 1.45f : 1.7f) },
+                   2.2f);
+    }
 }
 
 void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area)
@@ -432,7 +451,8 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
     const int64_t now = proc.totalSamples.load();
     // Notes spawn at the far edge, cross the hit line after ~1.2s/speed,
     // and keep scrolling past it, so they are visible on both sides.
-    const float approach = (vertical ? area.getHeight() : area.getWidth()) * 0.86f;
+    const float approach = vertical ? area.getHeight() * 0.60f
+                                    : area.getWidth() * 0.60f;
     const float pxPerSec = approach * speed / 1.2f;
     constexpr int rollLow = 36, rollHigh = 84;
     auto pitchT = [&](int note) {
@@ -446,8 +466,8 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
                                            juce::Colour(0xff14161a),
                                            area.getBottomLeft().toFloat(), true));
     g.fillRect(area);
-    const float hitPos = vertical ? area.getY() + area.getHeight() * 0.86f
-                                  : area.getX() + area.getWidth() * 0.14f;
+    const float hitPos = vertical ? area.getY() + area.getHeight() * 0.60f
+                                  : area.getX() + area.getWidth() * 0.40f;
     const float tileW = juce::jlimit(44.0f, 110.0f, area.getWidth() * 0.11f);
     // Shockwave rings (kime explosions).
     for (auto it = rings.begin(); it != rings.end();)
@@ -651,8 +671,8 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         float z = 0.10f + (float) zNorm * 2.6f;
         float t = juce::jlimit(0.0f, 1.0f,
                                (vn.note - rollLow) / (float) (rollHigh - rollLow));
-        float wx = (t - 0.5f) * 1.7f;
-        float wy = (0.5f - t) * 0.85f;
+        float wx = (t - 0.5f) * 1.15f;
+        float wy = (0.5f - t) * 0.58f;
         if (vn.kime)
         {
             float flyT = (float) (zNorm * crossTime);

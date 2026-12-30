@@ -85,7 +85,7 @@ FAGakkiProcessor::createLayout()
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "autoCam", 1 }, "Auto Cam", false));
     params.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID { "kimeFx", 1 }, "Kime FX", true));
+        juce::ParameterID { "kimeFx", 1 }, "Effects", true));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "delayMix", 1 }, "Delay Mix",
         juce::NormalisableRange<float>(0.0f, 0.8f, 0.01f), 0.0f));

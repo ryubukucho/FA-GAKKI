@@ -1,10 +1,12 @@
 #include "PluginEditor.h"
 
-static constexpr int controlHeight = 244;
+static constexpr int controlHeight = 212;
+static constexpr int headerHeight = 40;
 
 FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     : AudioProcessorEditor(&p), proc(p)
 {
+    setLookAndFeel(&lookAndFeel);
     auto setupSlider = [this](juce::Slider& s, juce::Label& l, const juce::String& text)
     {
         s.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -14,14 +16,24 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
         l.attachToComponent(&s, true);
         addAndMakeVisible(l);
     };
-    setupSlider(fineSlider, fineLabel, "Fine ct");
-    setupSlider(motionSlider, motionLabel, "Motion");
-    setupSlider(releaseSlider, releaseLabel, "Release");
-    setupSlider(hpfSlider, hpfLabel, "HPF");
-    setupSlider(gainSlider, gainLabel, "Gain dB");
-    setupSlider(lpfSlider, lpfLabel, "LPF");
-    setupSlider(driveSlider, driveLabel, "Drive");
-    setupSlider(delaySlider, delayLabel, "Delay");
+    auto setupKnob = [this](juce::Slider& s, juce::Label& l,
+                            const juce::String& text)
+    {
+        s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
+        addAndMakeVisible(s);
+        l.setText(text.toUpperCase(), juce::dontSendNotification);
+        l.setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(l);
+    };
+    setupKnob(fineSlider, fineLabel, "Fine");
+    setupKnob(motionSlider, motionLabel, "Motion");
+    setupKnob(releaseSlider, releaseLabel, "Release");
+    setupKnob(hpfSlider, hpfLabel, "HPF");
+    setupKnob(gainSlider, gainLabel, "Gain");
+    setupKnob(lpfSlider, lpfLabel, "LPF");
+    setupKnob(driveSlider, driveLabel, "Drive");
+    setupKnob(delaySlider, delayLabel, "Delay");
 
     addAndMakeVisible(rootLockButton);
     addAndMakeVisible(loopButton);
@@ -71,7 +83,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
 
     setResizable(true, true);
     setResizeLimits(480, 380, 1600, 1200);
-    setSize(760, 670);
+    setSize(760, 678);
     startTimerHz(60);
 }
 
@@ -115,6 +127,7 @@ void FAGakkiEditor::timerCallback()
         vizYSlider.setVisible(isViz);    vizYLabel.setVisible(isViz);
         vizZoomSlider.setVisible(isViz); vizZoomLabel.setVisible(isViz);
         autoCamButton.setVisible(is3d || isViz);
+        scrollBox.setVisible(isViz); scrollLabel.setVisible(isViz);
     }
     // Auto camera: smoothly follow the pitch centroid of recent notes.
     if (proc.apvts.getRawParameterValue("autoCam")->load() > 0.5f
@@ -137,8 +150,16 @@ void FAGakkiEditor::timerCallback()
             autoYaw   += ((centroid - 0.5f) * 1.1f - autoYaw) * 0.04f;
             autoPitch += ((centroid - 0.5f) * 0.7f - autoPitch) * 0.04f;
             autoY     += ((0.5f - centroid) * 0.9f - autoY) * 0.04f;
-            float targetZoom = juce::jlimit(0.8f, 1.9f, 1.7f - spread * 1.6f);
-            autoZoom  += (targetZoom - autoZoom) * 0.03f;
+            float targetZoom = juce::jlimit(0.65f, 1.45f,
+                                            0.82f / (spread + 0.30f));
+            autoZoom  += (targetZoom - autoZoom) * 0.05f;
+            // Offsets that put the pitch centroid dead centre.
+            bool vertical = proc.apvts.getRawParameterValue("scrollDir")
+                                ->load() < 0.5f;
+            float targetOffX = vertical ? (0.5f - centroid) : 0.0f;
+            float targetOffY = vertical ? 0.0f : (centroid - 0.5f);
+            autoOffX += (targetOffX - autoOffX) * 0.06f;
+            autoOffY += (targetOffY - autoOffY) * 0.06f;
         }
     }
     std::vector<Tile> tiles;
@@ -169,8 +190,32 @@ void FAGakkiEditor::timerCallback()
 
 void FAGakkiEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(0xff14161a));
+    {
+        g.fillAll(juce::Colour(0xff161618));
+        g.setColour(juce::Colour(0xff101012));
+        g.fillRect(0, 0, getWidth(), headerHeight);
+        // Header: title with neon underline.
+        g.setColour(juce::Colours::white);
+        g.setFont(juce::Font(juce::FontOptions(19.0f)).boldened()
+                      .withExtraKerningFactor(0.10f));
+        g.drawText("FA-GAKKI", 16, 6, 220, 28, juce::Justification::left);
+        g.setColour(juce::Colour(0xff8a8a92));
+        g.setFont(juce::Font(juce::FontOptions(10.5f))
+                      .withExtraKerningFactor(0.22f));
+        g.drawText("MAD VIDEO INSTRUMENT", 150, 13, 300, 18,
+                   juce::Justification::left);
+        g.setColour(juce::Colour(0xff2c2c30));
+        g.fillRect(0, headerHeight - 1, getWidth(), 1);
+        // Control panel backdrop.
+        auto panel = getLocalBounds().reduced(6)
+                         .removeFromBottom(controlHeight + 8);
+        g.setColour(juce::Colour(0xff1e1e21));
+        g.fillRoundedRectangle(panel.toFloat(), 8.0f);
+        g.setColour(juce::Colour(0xff2c2c30));
+        g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
+    }
     auto area = getLocalBounds().reduced(10);
+    area.removeFromTop(headerHeight);
     auto videoArea = area.removeFromTop(area.getHeight() - controlHeight);
     const float motion = proc.apvts.getRawParameterValue("motion")->load();
     float displayMode = proc.apvts.getRawParameterValue("displayMode")->load();
@@ -261,6 +306,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
 void FAGakkiEditor::resized()
 {
     auto area = getLocalBounds().reduced(10);
+    area.removeFromTop(headerHeight);
     area.removeFromTop(area.getHeight() - controlHeight);
 
     auto top = area.removeFromTop(30);
@@ -270,16 +316,22 @@ void FAGakkiEditor::resized()
     reverseBox.setBounds(top.removeFromLeft(190).withTrimmedLeft(62));
     noteLabel.setBounds(top);
 
-    auto sliderRow = [&area](juce::Slider& a, juce::Slider& b)
     {
-        auto row = area.removeFromTop(34);
-        a.setBounds(row.removeFromLeft(row.getWidth() / 2).withTrimmedLeft(70));
-        b.setBounds(row.withTrimmedLeft(70));
-    };
-    sliderRow(fineSlider, motionSlider);
-    sliderRow(releaseSlider, hpfSlider);
-    sliderRow(gainSlider, lpfSlider);
-    sliderRow(driveSlider, delaySlider);
+        auto knobRow = area.removeFromTop(108);
+        juce::Slider* knobs[] = { &fineSlider, &motionSlider, &releaseSlider,
+                                  &hpfSlider, &gainSlider, &lpfSlider,
+                                  &driveSlider, &delaySlider };
+        juce::Label* labels[] = { &fineLabel, &motionLabel, &releaseLabel,
+                                  &hpfLabel, &gainLabel, &lpfLabel,
+                                  &driveLabel, &delayLabel };
+        int cellW = knobRow.getWidth() / 8;
+        for (int i = 0; i < 8; ++i)
+        {
+            auto cell = knobRow.removeFromLeft(cellW);
+            labels[i]->setBounds(cell.removeFromTop(16));
+            knobs[i]->setBounds(cell);
+        }
+    }
     auto vizRow = area.removeFromTop(30);
     displayBox.setBounds(vizRow.removeFromLeft(210).withTrimmedLeft(58));
     scrollBox.setBounds(vizRow.removeFromLeft(190).withTrimmedLeft(52));
@@ -304,10 +356,12 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         float vizZoom = autoCam ? autoZoom
                                 : proc.apvts.getRawParameterValue("vizZoom")->load();
         auto centre = area.getCentre().toFloat();
+        float offX = autoCam ? autoOffX * area.getWidth() * vizZoom : 0.0f;
+        float offY = autoCam ? autoOffY * area.getHeight() * vizZoom
+                             : vizY * area.getHeight() * 0.4f;
         g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
                            .scaled(vizZoom)
-                           .translated(centre.x,
-                                       centre.y + vizY * area.getHeight() * 0.4f));
+                           .translated(centre.x + offX, centre.y + offY));
     }
     const float speed = proc.apvts.getRawParameterValue("vizSpeed")->load();
     const double sr = 48000.0;
@@ -514,18 +568,18 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
     {
         auto& vn = *vnp;
         double age = (now - vn.startSample) / sr;
-        double zNorm = 1.0 - age / crossTime; // 1 = far, 0 = camera
-        if (zNorm < -0.22) continue;
-        float z = 0.10f + (float) juce::jmax(0.0, zNorm) * 2.6f;
+        double zNorm = age / crossTime; // 0 = at camera, 1 = far away
+        if (zNorm > 1.15) continue;
+        float z = 0.10f + (float) zNorm * 2.6f;
         float t = juce::jlimit(0.0f, 1.0f,
                                (vn.note - rollLow) / (float) (rollHigh - rollLow));
         float wx = (t - 0.5f) * 1.7f;
         float wy = (0.5f - t) * 0.85f;
-        if (vn.kime && zNorm < 0.0)
+        if (vn.kime)
         {
-            float flyT = (float) (-zNorm * crossTime);
-            wx += flyT * 0.8f;
-            wy -= flyT * 0.8f;
+            float flyT = (float) (zNorm * crossTime);
+            wx += flyT * 0.35f;
+            wy -= flyT * 0.35f;
         }
         // Orbit the camera around the scene (yaw/pitch rotation).
         float rx = wx * std::cos(yaw) + z * std::sin(yaw);
@@ -539,11 +593,11 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         float tileW = scale, tileH = scale * 0.75f;
         juce::Colour neon = juce::Colour::fromHSV(
             std::fmod(vn.note % 12 / 12.0f + 0.52f, 1.0f), 0.85f, 1.0f, 1.0f);
-        float fade = juce::jlimit(0.0f, 1.0f, (float) (zNorm + 0.22) / 0.22f)
-                     * juce::jlimit(0.0f, 1.0f, (float) (1.05 - zNorm) / 0.25f + 0.35f);
+        float fade = juce::jlimit(0.0f, 1.0f, (float) zNorm / 0.06f)
+                     * juce::jlimit(0.0f, 1.0f, (float) (1.15 - zNorm) / 0.35f);
 
         // Neon trail stretching back into space.
-        float trailZ = z + 0.55f;
+        float trailZ = juce::jmax(0.06f, z - 0.55f); // trail back toward camera
         float tx = cx + wx * focal / trailZ * 0.42f;
         float ty = cy + wy * focal / trailZ * 0.42f;
         g.setColour(neon.withAlpha(0.5f * fade));
@@ -568,7 +622,7 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
             g.setOpacity(1.0f);
         }
 
-        if (vn.kime && zNorm <= 0.0 && ! vn.hitFired)
+        if (vn.kime && ! vn.hitFired)
         {
             vn.hitFired = true;
             rings.push_back({ px, py, 8.0f, 1.0f, juce::Colour(0xffffd54f) });

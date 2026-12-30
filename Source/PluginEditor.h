@@ -26,12 +26,15 @@ private:
 
     // Visualizer state
     struct VizNote { int note; int64_t startSample; int64_t endSample; // -1 = held
-                     float vel; bool flip; bool hitFired; bool kime; };
+                     float vel; bool flip; bool hitFired; bool kime;
+                     bool shattered = false; };
     std::map<uint64_t, VizNote> vizNotes;
     int lastEventRead = 0;
     struct Particle { float x, y, vx, vy, life; juce::Colour colour; };
     struct Ring { float x, y, radius, life; juce::Colour colour; };
     std::vector<Ring> rings;
+    struct Shard { juce::Image img; float x, y, vx, vy, rot, vr, life, w, h; };
+    std::vector<Shard> shards;
     std::vector<Particle> particles;
     void pollEvents();
     void paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area);
@@ -45,8 +48,8 @@ private:
     juce::ToggleButton loopButton { "Loop" };
     juce::ComboBox flipBox, reverseBox, displayBox, scrollBox;
     juce::Label flipLabel, reverseLabel, displayLabel, scrollLabel;
-    juce::Slider vizSpeedSlider;
-    juce::Label vizSpeedLabel;
+    juce::Slider vizSpeedSlider, camYawSlider, camPitchSlider;
+    juce::Label vizSpeedLabel, camYawLabel, camPitchLabel;
 
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -55,7 +58,7 @@ private:
     std::unique_ptr<SliderAtt> hpfAtt, lpfAtt, driveAtt, delayAtt;
     std::unique_ptr<ButtonAtt> rootLockAtt, loopAtt;
     std::unique_ptr<ComboAtt> flipAtt, reverseAtt, displayAtt, scrollAtt;
-    std::unique_ptr<SliderAtt> vizSpeedAtt;
+    std::unique_ptr<SliderAtt> vizSpeedAtt, camYawAtt, camPitchAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FAGakkiEditor)
 };

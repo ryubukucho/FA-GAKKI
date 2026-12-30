@@ -65,6 +65,12 @@ FAGakkiProcessor::createLayout()
         juce::ParameterID { "vizSpeed", 1 }, "Viz Speed",
         juce::NormalisableRange<float>(0.2f, 3.0f, 0.01f), 1.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "camYaw", 1 }, "Cam Yaw",
+        juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "camPitch", 1 }, "Cam Pitch",
+        juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "delayMix", 1 }, "Delay Mix",
         juce::NormalisableRange<float>(0.0f, 0.8f, 0.01f), 0.0f));
     return { params.begin(), params.end() };

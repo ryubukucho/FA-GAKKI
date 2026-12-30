@@ -1,6 +1,6 @@
 #include "PluginEditor.h"
 
-static constexpr int controlHeight = 214;
+static constexpr int controlHeight = 244;
 
 FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     : AudioProcessorEditor(&p), proc(p)
@@ -40,6 +40,8 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     setupCombo(displayBox, displayLabel, "Display", { "Tiles", "Visualizer", "3D Space" });
     setupCombo(scrollBox, scrollLabel, "Scroll", { "Vertical", "Horizontal" });
     setupSlider(vizSpeedSlider, vizSpeedLabel, "Viz Spd");
+    setupSlider(camYawSlider, camYawLabel, "Cam Yaw");
+    setupSlider(camPitchSlider, camPitchLabel, "Cam Pitch");
     addAndMakeVisible(noteLabel);
     noteLabel.setJustificationType(juce::Justification::centredRight);
 
@@ -58,10 +60,12 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     displayAtt = std::make_unique<ComboAtt>(proc.apvts, "displayMode", displayBox);
     scrollAtt = std::make_unique<ComboAtt>(proc.apvts, "scrollDir", scrollBox);
     vizSpeedAtt = std::make_unique<SliderAtt>(proc.apvts, "vizSpeed", vizSpeedSlider);
+    camYawAtt = std::make_unique<SliderAtt>(proc.apvts, "camYaw", camYawSlider);
+    camPitchAtt = std::make_unique<SliderAtt>(proc.apvts, "camPitch", camPitchSlider);
 
     setResizable(true, true);
     setResizeLimits(480, 380, 1600, 1200);
-    setSize(760, 640);
+    setSize(760, 670);
     startTimerHz(60);
 }
 
@@ -238,6 +242,9 @@ void FAGakkiEditor::resized()
     displayBox.setBounds(vizRow.removeFromLeft(210).withTrimmedLeft(58));
     scrollBox.setBounds(vizRow.removeFromLeft(190).withTrimmedLeft(52));
     vizSpeedSlider.setBounds(vizRow.withTrimmedLeft(64));
+    auto camRow = area.removeFromTop(30);
+    camYawSlider.setBounds(camRow.removeFromLeft(area.getWidth() / 2).withTrimmedLeft(64));
+    camPitchSlider.setBounds(camRow.withTrimmedLeft(70));
 }
 
 void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area)
@@ -318,11 +325,6 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         float kimeScale = vn.kime ? 1.25f : 1.0f;
         auto r = juce::Rectangle<float>(tileW * kimeScale, tileH * kimeScale)
                      .withCentre({ cx, cy });
-        for (int i = 3; i >= 1; --i)
-        {
-            g.setColour(neon.withAlpha(0.10f + 0.08f * vn.vel));
-            g.drawRoundedRectangle(r.expanded((float) i * 3.0f), 8.0f, 2.0f);
-        }
         if (! proc.asset.frames.empty())
         {
             double pos = std::fmod(age, proc.asset.duration);
@@ -342,8 +344,6 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
                 g.drawImage(img, r, juce::RectanglePlacement::fillDestination);
             }
         }
-        g.setColour(vn.kime ? juce::Colour(0xffffd54f) : neon);
-        g.drawRoundedRectangle(r, 6.0f, vn.kime ? 2.6f : 1.6f);
 
         // Particle burst when the head crosses the hit line.
         if (crossed && ! vn.hitFired)
@@ -397,7 +397,10 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
     const float speed = proc.apvts.getRawParameterValue("vizSpeed")->load();
     const double sr = 48000.0;
     const int64_t now = proc.totalSamples.load();
-    const float cx = area.getCentreX(), cy = area.getCentreY();
+    const float yaw = proc.apvts.getRawParameterValue("camYaw")->load() * 0.9f;
+    const float pitch = proc.apvts.getRawParameterValue("camPitch")->load() * 0.9f;
+    const float cx = area.getCentreX() - yaw * area.getWidth() * 0.35f;
+    const float cy = area.getCentreY() + pitch * area.getHeight() * 0.35f;
     const float focal = area.getHeight() * 0.9f;
     const double crossTime = 1.6 / speed; // seconds from spawn to camera
     juce::Random rng;
@@ -451,7 +454,7 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         auto& vn = *vnp;
         double age = (now - vn.startSample) / sr;
         double zNorm = 1.0 - age / crossTime; // 1 = far, 0 = camera
-        if (zNorm < -0.22) continue;
+        if (zNorm < -0.22 || vn.shattered) continue;
         float z = 0.10f + (float) juce::jmax(0.0, zNorm) * 2.6f;
         float t = juce::jlimit(0.0f, 1.0f,
                                (vn.note - rollLow) / (float) (rollHigh - rollLow));
@@ -463,9 +466,15 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
             wx += flyT * 0.8f;
             wy -= flyT * 0.8f;
         }
-        float px = cx + wx * focal / z * 0.42f;
-        float py = cy + wy * focal / z * 0.42f;
-        float scale = focal / z * 0.16f * (vn.kime ? 1.25f : 1.0f);
+        // Orbit the camera around the scene (yaw/pitch rotation).
+        float rx = wx * std::cos(yaw) + z * std::sin(yaw);
+        float rz = -wx * std::sin(yaw) + z * std::cos(yaw);
+        float ry = wy * std::cos(pitch) - rz * std::sin(pitch);
+        rz = wy * std::sin(pitch) + rz * std::cos(pitch);
+        if (rz < 0.05f) rz = 0.05f;
+        float px = cx + rx * focal / rz * 0.42f;
+        float py = cy + ry * focal / rz * 0.42f;
+        float scale = juce::jmin(focal / z * 0.16f, area.getWidth() * 0.42f) * (vn.kime ? 1.25f : 1.0f);
         float tileW = scale, tileH = scale * 0.75f;
         juce::Colour neon = juce::Colour::fromHSV(
             std::fmod(vn.note % 12 / 12.0f + 0.52f, 1.0f), 0.85f, 1.0f, 1.0f);
@@ -480,11 +489,6 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         g.drawLine(tx, ty, px, py, juce::jmax(1.0f, tileW * 0.10f));
 
         auto r = juce::Rectangle<float>(tileW, tileH).withCentre({ px, py });
-        for (int i = 3; i >= 1; --i)
-        {
-            g.setColour(neon.withAlpha((0.08f + 0.08f * vn.vel) * fade));
-            g.drawRoundedRectangle(r.expanded((float) i * 3.0f), 8.0f, 2.0f);
-        }
         if (! proc.asset.frames.empty() && fade > 0.02f)
         {
             double pos = std::fmod(age, proc.asset.duration);
@@ -502,23 +506,70 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
                 g.drawImage(img, r, juce::RectanglePlacement::fillDestination);
             g.setOpacity(1.0f);
         }
-        g.setColour((vn.kime ? juce::Colour(0xffffd54f) : neon).withAlpha(fade));
-        g.drawRoundedRectangle(r, 6.0f, vn.kime ? 2.6f : 1.6f);
 
-        if (vn.kime && zNorm <= 0.0 && ! vn.hitFired)
+        if (zNorm <= 0.0 && ! vn.shattered)
         {
-            vn.hitFired = true;
-            rings.push_back({ px, py, 8.0f, 1.0f, juce::Colour(0xffffd54f) });
-            for (int i = 0; i < 46; ++i)
+            vn.shattered = true;
+            // The tile shatters into pieces at the camera plane.
+            if (! proc.asset.frames.empty())
             {
-                float ang = rng.nextFloat() * juce::MathConstants<float>::twoPi;
-                float spd = (0.6f + rng.nextFloat() * 2.4f) * 2.2f;
-                particles.push_back({ px, py, std::cos(ang) * spd,
-                                      std::sin(ang) * spd, 1.0f,
-                                      juce::Colour(0xffffd54f) });
+                double pos = std::fmod(age, proc.asset.duration);
+                auto img = proc.asset.frames[(size_t) proc.asset.frameIndexAt(pos)];
+                constexpr int cols = 5, rows = 4;
+                for (int gy = 0; gy < rows; ++gy)
+                    for (int gx = 0; gx < cols; ++gx)
+                    {
+                        auto src = juce::Rectangle<int>(
+                            img.getWidth() * gx / cols, img.getHeight() * gy / rows,
+                            img.getWidth() / cols, img.getHeight() / rows);
+                        float pcx = r.getX() + r.getWidth() * (gx + 0.5f) / cols;
+                        float pcy = r.getY() + r.getHeight() * (gy + 0.5f) / rows;
+                        float ang = std::atan2(pcy - py, pcx - px)
+                                    + (rng.nextFloat() - 0.5f) * 0.8f;
+                        float spd = 1.2f + rng.nextFloat() * 3.4f;
+                        shards.push_back({ img.getClippedImage(src), pcx, pcy,
+                                           std::cos(ang) * spd,
+                                           std::sin(ang) * spd - 0.6f,
+                                           0.0f, (rng.nextFloat() - 0.5f) * 0.35f,
+                                           1.0f, r.getWidth() / cols,
+                                           r.getHeight() / rows });
+                    }
+            }
+            if (vn.kime && ! vn.hitFired)
+            {
+                vn.hitFired = true;
+                rings.push_back({ px, py, 8.0f, 1.0f, juce::Colour(0xffffd54f) });
+                for (int i = 0; i < 46; ++i)
+                {
+                    float ang = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+                    float spd = (0.6f + rng.nextFloat() * 2.4f) * 2.2f;
+                    particles.push_back({ px, py, std::cos(ang) * spd,
+                                          std::sin(ang) * spd, 1.0f,
+                                          juce::Colour(0xffffd54f) });
+                }
             }
         }
     }
+
+    // Shattered tile pieces flying apart.
+    for (auto it = shards.begin(); it != shards.end();)
+    {
+        it->x += it->vx; it->y += it->vy;
+        it->vy += 0.05f;
+        it->rot += it->vr;
+        it->life -= 0.022f;
+        if (it->life <= 0.0f) { it = shards.erase(it); continue; }
+        g.setOpacity(juce::jlimit(0.0f, 1.0f, it->life));
+        float sx = it->w / (float) it->img.getWidth();
+        float sy = it->h / (float) it->img.getHeight();
+        auto transform = juce::AffineTransform::scale(sx, sy)
+            .translated(-it->w * 0.5f, -it->h * 0.5f)
+            .rotated(it->rot)
+            .translated(it->x, it->y);
+        g.drawImageTransformed(it->img, transform);
+        ++it;
+    }
+    g.setOpacity(1.0f);
 
     for (auto it = rings.begin(); it != rings.end();)
     {

@@ -62,7 +62,18 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     assetBox.addItemList(FAGakkiProcessor::assetNames(), 1);
     addAndMakeVisible(assetBox);
     addAndMakeVisible(assetRandomButton);
-    addAndMakeVisible(kimeFxButton);
+    addAndMakeVisible(bgButton);
+    addAndMakeVisible(cutoutButton);
+    for (int i = 0; i < 6; ++i)
+    {
+        swatches[i].setColour(juce::TextButton::buttonColourId,
+                              bgColourFor(i));
+        swatches[i].onClick = [this, i] {
+            if (auto* param = proc.apvts.getParameter("bgColor"))
+                param->setValueNotifyingHost(param->convertTo0to1((float) i));
+        };
+        addAndMakeVisible(swatches[i]);
+    }
     addAndMakeVisible(noteLabel);
     noteLabel.setJustificationType(juce::Justification::centredRight);
 
@@ -89,7 +100,8 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     assetAtt = std::make_unique<ComboAtt>(proc.apvts, "assetChoice", assetBox);
     assetRandomAtt = std::make_unique<ButtonAtt>(proc.apvts, "assetRandom",
                                                  assetRandomButton);
-    kimeFxAtt = std::make_unique<ButtonAtt>(proc.apvts, "kimeFx", kimeFxButton);
+    bgAtt = std::make_unique<ButtonAtt>(proc.apvts, "bgOn", bgButton);
+    cutoutAtt = std::make_unique<ButtonAtt>(proc.apvts, "cutout", cutoutButton);
     fxFreqAtt = std::make_unique<SliderAtt>(proc.apvts, "fxFreq", fxFreqSlider);
 
     setResizable(true, true);
@@ -139,6 +151,10 @@ void FAGakkiEditor::timerCallback()
         vizZoomSlider.setVisible(isViz); vizZoomLabel.setVisible(isViz);
         autoCamButton.setVisible(is3d || isViz);
         scrollBox.setVisible(isViz); scrollLabel.setVisible(isViz);
+    }
+    {
+        bool bgOff = proc.apvts.getRawParameterValue("bgOn")->load() < 0.5f;
+        for (auto& sw : swatches) sw.setVisible(bgOff);
     }
     // Auto camera: smoothly follow the pitch centroid of recent notes.
     if (proc.apvts.getRawParameterValue("autoCam")->load() > 0.5f
@@ -244,6 +260,12 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     auto videoArea = area.removeFromTop(area.getHeight() - controlHeight);
     const float motion = proc.apvts.getRawParameterValue("motion")->load();
     float displayMode = proc.apvts.getRawParameterValue("displayMode")->load();
+    if (proc.apvts.getRawParameterValue("bgOn")->load() < 0.5f)
+    {
+        g.setColour(bgColourFor(
+            (int) proc.apvts.getRawParameterValue("bgColor")->load()));
+        g.fillRect(videoArea);
+    }
     if (displayMode > 0.5f)
     {
         juce::Graphics::ScopedSaveState save(g);
@@ -265,7 +287,10 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         const auto& asset = proc.assetFor(assetIdx);
         if (frameIdx < 0 || frameIdx >= (int) asset.frames.size())
             return;
-        auto img = asset.frames[(size_t) frameIdx];
+        bool cut = proc.apvts.getRawParameterValue("cutout")->load() > 0.5f
+                   && frameIdx < (int) asset.cutFrames.size();
+        auto img = cut ? asset.cutFrames[(size_t) frameIdx]
+                       : asset.frames[(size_t) frameIdx];
         auto dest = cell.toFloat().reduced(1.0f);
         float scale = juce::jmin(dest.getWidth() / (float) img.getWidth(),
                                  dest.getHeight() / (float) img.getHeight());
@@ -370,7 +395,10 @@ void FAGakkiEditor::resized()
     auto vizRow = area.removeFromTop(30);
     displayBox.setBounds(vizRow.removeFromLeft(210).withTrimmedLeft(58));
     scrollBox.setBounds(vizRow.removeFromLeft(190).withTrimmedLeft(52));
-    kimeFxButton.setBounds(vizRow.removeFromRight(84));
+    cutoutButton.setBounds(vizRow.removeFromRight(76));
+    bgButton.setBounds(vizRow.removeFromRight(52));
+    for (int i = 5; i >= 0; --i)
+        swatches[i].setBounds(vizRow.removeFromRight(22).reduced(2));
     autoCamButton.setBounds(vizRow.removeFromRight(96));
     vizSpeedSlider.setBounds(vizRow.withTrimmedLeft(64));
     auto camRow = area.removeFromTop(30);
@@ -462,11 +490,14 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
     };
 
     // Deep-space backdrop with a soft vignette glow at the hit line.
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0a0e24),
-                                           area.getCentre().toFloat(),
-                                           juce::Colour(0xff14161a),
-                                           area.getBottomLeft().toFloat(), true));
-    g.fillRect(area);
+    if (proc.apvts.getRawParameterValue("bgOn")->load() > 0.5f)
+    {
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0a0e24),
+                                               area.getCentre().toFloat(),
+                                               juce::Colour(0xff14161a),
+                                               area.getBottomLeft().toFloat(), true));
+        g.fillRect(area);
+    }
     const float hitPos = vertical ? area.getY() + area.getHeight() * 0.60f
                                   : area.getX() + area.getWidth() * 0.40f;
     const float tileW = juce::jlimit(44.0f, 110.0f, area.getWidth() * 0.11f);
@@ -534,14 +565,17 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         float kimeScale = vn.kime ? 1.25f : 1.0f;
         auto r = juce::Rectangle<float>(tileW * kimeScale, tileH * kimeScale)
                      .withCentre({ cx, cy });
-        if (vn.kime && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f)
+        if (vn.kime)
             drawKimeBurst(g, cx, cy, tileW * 0.85f, now / sr);
         const auto& asset = proc.assetFor(vn.assetIdx);
         if (! asset.frames.empty())
         {
             double pos = std::fmod(age, asset.duration);
             int frameIdx = asset.frameIndexAt(pos);
-            auto img = asset.frames[(size_t) frameIdx];
+            bool cut = proc.apvts.getRawParameterValue("cutout")->load() > 0.5f
+                   && frameIdx < (int) asset.cutFrames.size();
+        auto img = cut ? asset.cutFrames[(size_t) frameIdx]
+                       : asset.frames[(size_t) frameIdx];
             g.setOpacity(1.0f);
             if (vn.flip)
             {
@@ -561,11 +595,11 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         if (crossed && ! vn.hitFired)
         {
             vn.hitFired = true;
-            if (vn.kime && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f)
+            if (vn.kime)
                 rings.push_back({ vertical ? cx : hitPos,
                                   vertical ? hitPos : cy, 6.0f, 1.0f,
                                   juce::Colour(0xffffd54f) });
-            for (int i = 0; i < (vn.kime && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f ? 70 : 0); ++i)
+            for (int i = 0; i < (vn.kime ? 70 : 0); ++i)
             {
                 float ang = rng.nextFloat() * juce::MathConstants<float>::twoPi;
                 float spd = (0.6f + rng.nextFloat() * 2.4f)
@@ -598,7 +632,8 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
     const double crossTime = 1.6 / speed; // seconds from spawn to camera
     juce::Random rng;
 
-    g.fillAll(juce::Colour(0xff02030a));
+    if (proc.apvts.getRawParameterValue("bgOn")->load() > 0.5f)
+        g.fillAll(juce::Colour(0xff02030a));
 
     // Warp starfield streaming past the camera.
     double tNow = now / sr;
@@ -696,13 +731,17 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
                      * juce::jlimit(0.0f, 1.0f, (float) (1.15 - zNorm) / 0.35f);
 
         auto r = juce::Rectangle<float>(tileW, tileH).withCentre({ px, py });
-        if (vn.kime && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f)
+        if (vn.kime)
             drawKimeBurst(g, px, py, tileW * 0.8f * fade, tNow);
         const auto& asset = proc.assetFor(vn.assetIdx);
         if (! asset.frames.empty() && fade > 0.02f)
         {
             double pos = std::fmod(age, asset.duration);
-            auto img = asset.frames[(size_t) asset.frameIndexAt(pos)];
+            int fIdx = asset.frameIndexAt(pos);
+            bool cut = proc.apvts.getRawParameterValue("cutout")->load() > 0.5f
+                       && fIdx < (int) asset.cutFrames.size();
+            auto img = cut ? asset.cutFrames[(size_t) fIdx]
+                           : asset.frames[(size_t) fIdx];
             g.setOpacity(fade);
             if (vn.flip)
             {
@@ -718,7 +757,7 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         }
 
         if (vn.kime && ! vn.hitFired
-            && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f)
+           )
         {
             vn.hitFired = true;
             rings.push_back({ px, py, 8.0f, 1.0f, juce::Colour(0xffffd54f) });

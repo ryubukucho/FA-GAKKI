@@ -8,6 +8,7 @@ struct Asset
     juce::AudioBuffer<float> audio;      // stereo, assetSampleRate
     double assetSampleRate = 48000.0;
     std::vector<juce::Image> frames;
+    std::vector<juce::Image> cutFrames; // person cutout (alpha PNG)
     double fps = 30.0;
     double duration = 0.0;               // seconds
     int rootNote = 57;
@@ -52,6 +53,12 @@ struct Asset
                         audio = std::move(stereo);
                     }
                 }
+            }
+            else if (entry->filename.startsWith("cut") && entry->filename.endsWith(".png"))
+            {
+                auto img = juce::ImageFileFormat::loadFrom(*in);
+                if (img.isValid())
+                    cutFrames.push_back(img);
             }
             else if (entry->filename.startsWith("frame") && entry->filename.endsWith(".jpg"))
             {

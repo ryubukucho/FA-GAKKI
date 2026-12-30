@@ -192,7 +192,17 @@ private:
     juce::ToggleButton autoCamButton { "Auto Cam" };
     juce::ComboBox assetBox;
     juce::ToggleButton assetRandomButton { "Random" };
-    juce::ToggleButton kimeFxButton { "Effects" };
+    juce::ToggleButton bgButton { "BG" };
+    juce::ToggleButton cutoutButton { "Cutout" };
+    juce::TextButton swatches[6];
+    static juce::Colour bgColourFor(int idx)
+    {
+        static const juce::Colour cols[] = {
+            juce::Colour(0xff0000ff), juce::Colour(0xff00c000),
+            juce::Colour(0xffff00ff), juce::Colours::black,
+            juce::Colours::white, juce::Colour(0xffffff00) };
+        return cols[juce::jlimit(0, 5, idx)];
+    }
     float autoYaw = 0.0f, autoPitch = 0.0f, autoY = 0.0f, autoZoom = 1.0f;
     float autoOffX = 0.0f, autoOffY = 0.0f;
     int lastDisplayMode = -1;
@@ -207,7 +217,7 @@ private:
     std::unique_ptr<SliderAtt> vizSpeedAtt, camYawAtt, camPitchAtt;
     std::unique_ptr<SliderAtt> vizYAtt, vizZoomAtt, fxFreqAtt;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    std::unique_ptr<ButtonAtt> autoCamAtt, assetRandomAtt, kimeFxAtt;
+    std::unique_ptr<ButtonAtt> autoCamAtt, assetRandomAtt, bgAtt, cutoutAtt;
     std::unique_ptr<ComboAtt> assetAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FAGakkiEditor)

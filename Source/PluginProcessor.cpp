@@ -85,7 +85,13 @@ FAGakkiProcessor::createLayout()
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "autoCam", 1 }, "Auto Cam", false));
     params.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID { "kimeFx", 1 }, "Effects", true));
+        juce::ParameterID { "bgOn", 1 }, "Background", true));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { "bgColor", 1 }, "BG Color",
+        juce::StringArray { "Blue", "Green", "Magenta", "Black", "White",
+                            "Yellow" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { "cutout", 1 }, "Cutout", false));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "fxFreq", 1 }, "FX Freq",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f));
@@ -201,8 +207,8 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                         }
                 float fxFreq = apvts.getRawParameterValue("fxFreq")->load();
                 int needed = fxFreq < 0.33f ? 3 : (fxFreq < 0.75f ? 2 : 1);
-                voices[idx].kime = score >= needed
-                                   || msg.getFloatVelocity() >= 0.98f;
+                voices[idx].kime = fxFreq > 0.01f
+                    && (score >= needed || msg.getFloatVelocity() >= 0.98f);
                 lastNoteOnSample = sampleCounter;
                 lastNoteNumber = msg.getNoteNumber();
             }

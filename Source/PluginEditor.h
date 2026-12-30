@@ -186,8 +186,22 @@ private:
     juce::Slider vizSpeedSlider, camYawSlider, camPitchSlider;
     juce::Label vizSpeedLabel, camYawLabel, camPitchLabel;
     juce::Slider vizYSlider, vizZoomSlider;
-    juce::Slider fxFreqSlider;
-    juce::Label fxFreqLabel;
+    juce::Slider fxFreqSlider, beatFxSlider;
+    juce::Label fxFreqLabel, beatFxLabel;
+    float beatPulse() const
+    {
+        double ppq = proc.hostPlaying.load()
+            ? proc.hostPpq.load()
+            : proc.totalSamples.load() / 48000.0
+                  * proc.hostBpm.load() / 60.0;
+        double frac = ppq - std::floor(ppq);
+        return (float) std::pow(1.0 - frac, 2.2);
+    }
+    float beatScale() const
+    {
+        float amt = proc.apvts.getRawParameterValue("beatFx")->load();
+        return 1.0f + amt * 0.38f * beatPulse();
+    }
     juce::Label vizYLabel, vizZoomLabel;
     juce::ToggleButton autoCamButton { "Auto Cam" };
     juce::ComboBox assetBox;
@@ -215,7 +229,7 @@ private:
     std::unique_ptr<ButtonAtt> rootLockAtt, loopAtt;
     std::unique_ptr<ComboAtt> flipAtt, reverseAtt, displayAtt, scrollAtt;
     std::unique_ptr<SliderAtt> vizSpeedAtt, camYawAtt, camPitchAtt;
-    std::unique_ptr<SliderAtt> vizYAtt, vizZoomAtt, fxFreqAtt;
+    std::unique_ptr<SliderAtt> vizYAtt, vizZoomAtt, fxFreqAtt, beatFxAtt;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
     std::unique_ptr<ButtonAtt> autoCamAtt, assetRandomAtt, bgAtt, cutoutAtt;
     std::unique_ptr<ComboAtt> assetAtt;

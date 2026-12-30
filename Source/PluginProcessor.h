@@ -45,6 +45,9 @@ public:
 
     // For the editor (written on audio thread, read on message thread)
     std::atomic<double> playheadSeconds { 0.0 };
+    std::atomic<double> hostBpm { 120.0 };
+    std::atomic<double> hostPpq { 0.0 };
+    std::atomic<bool> hostPlaying { false };
     std::atomic<bool> playing { false };
     std::atomic<int> currentNote { -1 };
 

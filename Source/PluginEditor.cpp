@@ -36,6 +36,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     setupKnob(driveSlider, driveLabel, "Drive", 0.0);
     setupKnob(delaySlider, delayLabel, "Delay", 0.0);
     setupKnob(fxFreqSlider, fxFreqLabel, "FX Freq", 0.5);
+    setupKnob(beatFxSlider, beatFxLabel, "Beat FX", 0.0);
 
     addAndMakeVisible(rootLockButton);
     addAndMakeVisible(loopButton);
@@ -103,6 +104,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     bgAtt = std::make_unique<ButtonAtt>(proc.apvts, "bgOn", bgButton);
     cutoutAtt = std::make_unique<ButtonAtt>(proc.apvts, "cutout", cutoutButton);
     fxFreqAtt = std::make_unique<SliderAtt>(proc.apvts, "fxFreq", fxFreqSlider);
+    beatFxAtt = std::make_unique<SliderAtt>(proc.apvts, "beatFx", beatFxSlider);
 
     setResizable(true, true);
     setResizeLimits(480, 380, 1600, 1200);
@@ -294,7 +296,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         auto dest = cell.toFloat().reduced(1.0f);
         float scale = juce::jmin(dest.getWidth() / (float) img.getWidth(),
                                  dest.getHeight() / (float) img.getHeight());
-        float zoom = 1.0f + motion * vel * 0.30f;
+        float zoom = (1.0f + motion * vel * 0.30f) * beatScale();
         if (fullRoll)
             scale *= 0.62f; // leave headroom so the vertical travel reads clearly
         float w = img.getWidth() * scale * zoom;
@@ -380,12 +382,12 @@ void FAGakkiEditor::resized()
         auto knobRow = area.removeFromTop(108);
         juce::Slider* knobs[] = { &fineSlider, &motionSlider, &releaseSlider,
                                   &hpfSlider, &gainSlider, &lpfSlider,
-                                  &driveSlider, &delaySlider, &fxFreqSlider };
+                                  &driveSlider, &delaySlider, &fxFreqSlider, &beatFxSlider };
         juce::Label* labels[] = { &fineLabel, &motionLabel, &releaseLabel,
                                   &hpfLabel, &gainLabel, &lpfLabel,
-                                  &driveLabel, &delayLabel, &fxFreqLabel };
-        int cellW = knobRow.getWidth() / 9;
-        for (int i = 0; i < 9; ++i)
+                                  &driveLabel, &delayLabel, &fxFreqLabel, &beatFxLabel };
+        int cellW = knobRow.getWidth() / 10;
+        for (int i = 0; i < 10; ++i)
         {
             auto cell = knobRow.removeFromLeft(cellW);
             labels[i]->setBounds(cell.removeFromTop(16));
@@ -562,7 +564,7 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         ++it;
 
         // The asset tile itself, with glow frame.
-        float kimeScale = vn.kime ? 1.25f : 1.0f;
+        float kimeScale = (vn.kime ? 1.25f : 1.0f) * beatScale();
         auto r = juce::Rectangle<float>(tileW * kimeScale, tileH * kimeScale)
                      .withCentre({ cx, cy });
         if (vn.kime)
@@ -725,7 +727,7 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         float px = cx + rx * focal / rz * 0.42f;
         float py = cy + ry * focal / rz * 0.42f;
         float scale = juce::jmin(focal / z * 0.16f, area.getWidth() * 0.42f) * (vn.kime ? 1.25f : 1.0f);
-        float tileW = scale, tileH = scale * 0.75f;
+        float tileW = scale * beatScale(), tileH = tileW * 0.75f;
         juce::Colour neon = juce::Colour::fromHSV(
             std::fmod(vn.note % 12 / 12.0f + 0.52f, 1.0f), 0.85f, 1.0f, 1.0f);
         float fade = juce::jlimit(0.0f, 1.0f, (float) zNorm / 0.06f)

@@ -93,6 +93,9 @@ FAGakkiProcessor::createLayout()
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "cutout", 1 }, "Cutout", false));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "beatFx", 1 }, "Beat FX",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "fxFreq", 1 }, "FX Freq",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -249,7 +252,13 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         double bpm = 120.0;
         if (auto* ph = getPlayHead())
             if (auto posInfo = ph->getPosition())
+            {
                 if (auto b = posInfo->getBpm()) bpm = *b;
+                hostBpm.store(bpm);
+                if (auto ppq = posInfo->getPpqPosition())
+                    hostPpq.store(*ppq);
+                hostPlaying.store(posInfo->getIsPlaying());
+            }
         const int delaySamples = juce::jlimit(1, (int) delayBuf[0].size() - 1,
             (int) (sampleRate * 60.0 / bpm * 0.75)); // dotted eighth
         const int nCh = juce::jmin(2, buffer.getNumChannels());

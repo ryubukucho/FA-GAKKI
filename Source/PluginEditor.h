@@ -26,47 +26,58 @@ struct FAGakkiLookAndFeel : juce::LookAndFeel_V4
         return juce::Font(juce::FontOptions(11.0f)).withExtraKerningFactor(0.08f);
     }
     void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
-                          float sliderPos, float rotaryStartAngle,
-                          float rotaryEndAngle, juce::Slider& slider) override
+                          float sliderPos, float, float,
+                          juce::Slider& slider) override
     {
+        // Knob shaped as the male symbol: ring + arrow. The arrow tip is
+        // the pointer; value 0 points straight up, sweeping clockwise.
         auto bounds = juce::Rectangle<float>((float) x, (float) y,
                                              (float) width, (float) height)
-                          .reduced(4.0f);
+                          .reduced(3.0f);
         float radius = juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.5f;
         auto centre = bounds.getCentre();
-        float angle = rotaryStartAngle
-                      + sliderPos * (rotaryEndAngle - rotaryStartAngle);
-        // Value arc
-        juce::Path arc;
-        arc.addCentredArc(centre.x, centre.y, radius, radius, 0.0f,
-                          rotaryStartAngle, angle, true);
-        g.setColour(juce::Colour(0xff00c2d1));
-        g.strokePath(arc, juce::PathStrokeType(2.4f,
-                                               juce::PathStrokeType::curved,
-                                               juce::PathStrokeType::rounded));
-        juce::Path rest;
-        rest.addCentredArc(centre.x, centre.y, radius, radius, 0.0f,
-                           angle, rotaryEndAngle, true);
-        g.setColour(juce::Colour(0xff3a3a40));
-        g.strokePath(rest, juce::PathStrokeType(2.4f,
-                                                juce::PathStrokeType::curved,
-                                                juce::PathStrokeType::rounded));
-        // Knob body
-        auto knob = juce::Rectangle<float>(radius * 1.55f, radius * 1.55f)
-                        .withCentre(centre);
-        juce::ColourGradient grad(juce::Colour(0xff3c3c42), centre.x,
-                                  knob.getY(), juce::Colour(0xff1c1c20),
-                                  centre.x, knob.getBottom(), false);
-        g.setGradientFill(grad);
-        g.fillEllipse(knob);
-        g.setColour(juce::Colour(0xff4a4a52));
-        g.drawEllipse(knob.reduced(0.5f), 1.0f);
-        // Pointer
-        juce::Point<float> p1 = centre.getPointOnCircumference(radius * 0.42f, angle);
-        juce::Point<float> p2 = centre.getPointOnCircumference(radius * 0.72f, angle);
-        g.setColour(slider.isMouseOverOrDragging() ? juce::Colours::white
-                                                   : juce::Colour(0xffd8d8dc));
-        g.drawLine({ p1, p2 }, 2.4f);
+        const float halfPi = juce::MathConstants<float>::halfPi;
+        float angle = -halfPi + sliderPos * juce::MathConstants<float>::pi * 1.5f;
+        juce::Point<float> dir(std::cos(angle), std::sin(angle));
+        juce::Point<float> perp(-dir.y, dir.x);
+        bool hot = slider.isMouseOverOrDragging();
+        juce::Colour ink = hot ? juce::Colours::white : juce::Colour(0xffd8d8dc);
+        juce::Colour accent = juce::Colour(0xff00c2d1);
+
+        // Faint full-range guide arc
+        juce::Path guide;
+        guide.addCentredArc(centre.x, centre.y, radius * 0.97f, radius * 0.97f,
+                            0.0f, -halfPi,
+                            -halfPi + juce::MathConstants<float>::pi * 1.5f, true);
+        g.setColour(juce::Colour(0xff2e2e34));
+        g.strokePath(guide, juce::PathStrokeType(1.6f));
+
+        // Ring (double circle like the reference mark)
+        auto ringCentre = centre - dir * radius * 0.20f;
+        float ringR = radius * 0.54f;
+        g.setColour(ink);
+        g.drawEllipse(juce::Rectangle<float>(ringR * 2, ringR * 2)
+                          .withCentre(ringCentre),
+                      radius * 0.15f);
+        g.setColour(hot ? accent : juce::Colour(0xff8a8a92));
+        g.drawEllipse(juce::Rectangle<float>(ringR * 1.36f, ringR * 1.36f)
+                          .withCentre(ringCentre),
+                      radius * 0.07f);
+
+        // Arrow shaft + head, tip at the value direction
+        auto tip = centre + dir * radius * 0.98f;
+        auto shaftStart = ringCentre + dir * ringR * 0.72f;
+        g.setColour(ink);
+        g.drawLine({ shaftStart, tip }, radius * 0.15f);
+        float headLen = radius * 0.46f;
+        auto headBase = tip - dir * headLen;
+        g.drawLine({ tip, headBase + perp * headLen * 0.72f }, radius * 0.15f);
+        g.drawLine({ tip, headBase - perp * headLen * 0.72f }, radius * 0.15f);
+        if (hot)
+        {
+            g.setColour(accent.withAlpha(0.9f));
+            g.fillEllipse(juce::Rectangle<float>(5.0f, 5.0f).withCentre(tip));
+        }
     }
     void drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                           float sliderPos, float, float,

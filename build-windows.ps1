@@ -16,7 +16,7 @@ if (-not (Test-Path $vswhere)) {
     exit 1
 }
 
-cmake -B build-win -G "Visual Studio 17 2022" -A x64
+cmake -B build-win -DFETCHCONTENT_UPDATES_DISCONNECTED=ON -G "Visual Studio 17 2022" -A x64
 cmake --build build-win --config Release --target FA-gakki_VST3 FA-gakki_Standalone FAGakkiTest
 if ($LASTEXITCODE -ne 0) { Write-Host "BUILD FAILED"; exit 1 }
 

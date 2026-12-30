@@ -1,6 +1,6 @@
 #include "PluginEditor.h"
 
-static constexpr int controlHeight = 212;
+static constexpr int controlHeight = 222;
 static constexpr int headerHeight = 40;
 
 FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
@@ -17,26 +17,29 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
         addAndMakeVisible(l);
     };
     auto setupKnob = [this](juce::Slider& s, juce::Label& l,
-                            const juce::String& text, double def = 0.0)
+                            const juce::String& text, double def = 0.0,
+                            int cc = 0, juce::uint32 colour = 0xff00c2d1)
     {
         s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         s.setDoubleClickReturnValue(true, def);
         s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
+        s.getProperties().set("groupColour", (int) colour);
         addAndMakeVisible(s);
-        l.setText(text.toUpperCase(), juce::dontSendNotification);
+        l.setText(text.toUpperCase() + "\nCC" + juce::String(cc),
+                  juce::dontSendNotification);
         l.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(l);
     };
-    setupKnob(fineSlider, fineLabel, "Fine", 22.0);
-    setupKnob(motionSlider, motionLabel, "Motion", 0.85);
-    setupKnob(releaseSlider, releaseLabel, "Release", 80.0);
-    setupKnob(hpfSlider, hpfLabel, "HPF", 20.0);
-    setupKnob(gainSlider, gainLabel, "Gain", 0.0);
-    setupKnob(lpfSlider, lpfLabel, "LPF", 20000.0);
-    setupKnob(driveSlider, driveLabel, "Drive", 0.0);
-    setupKnob(delaySlider, delayLabel, "Delay", 0.0);
-    setupKnob(fxFreqSlider, fxFreqLabel, "FX Freq", 0.5);
-    setupKnob(beatFxSlider, beatFxLabel, "Beat FX", 0.0);
+    setupKnob(fineSlider, fineLabel, "Fine", 22.0, 20, 0xff00c2d1);
+    setupKnob(motionSlider, motionLabel, "Motion", 0.85, 27, 0xffffc233);
+    setupKnob(releaseSlider, releaseLabel, "Release", 80.0, 21, 0xff00c2d1);
+    setupKnob(hpfSlider, hpfLabel, "HPF", 20.0, 23, 0xffff2ea6);
+    setupKnob(gainSlider, gainLabel, "Gain", 0.0, 22, 0xff00c2d1);
+    setupKnob(lpfSlider, lpfLabel, "LPF", 20000.0, 24, 0xffff2ea6);
+    setupKnob(driveSlider, driveLabel, "Drive", 0.0, 25, 0xffff2ea6);
+    setupKnob(delaySlider, delayLabel, "Delay", 0.0, 26, 0xffff2ea6);
+    setupKnob(fxFreqSlider, fxFreqLabel, "FX Freq", 0.5, 28, 0xffffc233);
+    setupKnob(beatFxSlider, beatFxLabel, "Beat FX", 0.0, 29, 0xffffc233);
 
     addAndMakeVisible(rootLockButton);
     addAndMakeVisible(loopButton);
@@ -108,7 +111,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
 
     setResizable(true, true);
     setResizeLimits(480, 380, 1600, 1200);
-    setSize(760, 678);
+    setSize(760, 688);
     startTimerHz(60);
 }
 
@@ -256,6 +259,22 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         g.fillRoundedRectangle(panel.toFloat(), 8.0f);
         g.setColour(juce::Colour(0xff2c2c30));
         g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
+        const char* titles[3] = { "SOUND", "FX", "VISUAL" };
+        const juce::Colour cols[3] = { juce::Colour(0xff00c2d1),
+                                       juce::Colour(0xffff2ea6),
+                                       juce::Colour(0xffffc233) };
+        for (int i = 0; i < 3; ++i)
+        {
+            if (groupRects[i].isEmpty()) continue;
+            g.setColour(cols[i].withAlpha(0.45f));
+            g.drawRoundedRectangle(groupRects[i].toFloat(), 7.0f, 1.1f);
+            g.setColour(cols[i]);
+            g.setFont(juce::Font(juce::FontOptions(10.5f)).boldened()
+                          .withExtraKerningFactor(0.18f));
+            g.drawText(titles[i], groupRects[i].getX() + 8,
+                       groupRects[i].getY() + 2, 90, 13,
+                       juce::Justification::left);
+        }
     }
     auto area = getLocalBounds().reduced(10);
     area.removeFromTop(headerHeight);
@@ -379,19 +398,28 @@ void FAGakkiEditor::resized()
     noteLabel.setBounds(top);
 
     {
-        auto knobRow = area.removeFromTop(108);
-        juce::Slider* knobs[] = { &fineSlider, &motionSlider, &releaseSlider,
-                                  &hpfSlider, &gainSlider, &lpfSlider,
-                                  &driveSlider, &delaySlider, &fxFreqSlider, &beatFxSlider };
-        juce::Label* labels[] = { &fineLabel, &motionLabel, &releaseLabel,
-                                  &hpfLabel, &gainLabel, &lpfLabel,
-                                  &driveLabel, &delayLabel, &fxFreqLabel, &beatFxLabel };
+        auto knobRow = area.removeFromTop(118);
+        struct Group { juce::Slider* knobs[4]; juce::Label* labels[4]; int count; };
+        Group groups[3] = {
+            { { &fineSlider, &releaseSlider, &gainSlider, nullptr },
+              { &fineLabel, &releaseLabel, &gainLabel, nullptr }, 3 },
+            { { &hpfSlider, &lpfSlider, &driveSlider, &delaySlider },
+              { &hpfLabel, &lpfLabel, &driveLabel, &delayLabel }, 4 },
+            { { &motionSlider, &fxFreqSlider, &beatFxSlider, nullptr },
+              { &motionLabel, &fxFreqLabel, &beatFxLabel, nullptr }, 3 },
+        };
         int cellW = knobRow.getWidth() / 10;
-        for (int i = 0; i < 10; ++i)
+        for (int gi = 0; gi < 3; ++gi)
         {
-            auto cell = knobRow.removeFromLeft(cellW);
-            labels[i]->setBounds(cell.removeFromTop(16));
-            knobs[i]->setBounds(cell);
+            auto groupArea = knobRow.removeFromLeft(cellW * groups[gi].count);
+            groupRects[gi] = groupArea.reduced(3, 1);
+            groupArea.removeFromTop(15); // group title space
+            for (int i = 0; i < groups[gi].count; ++i)
+            {
+                auto cell = groupArea.removeFromLeft(cellW);
+                groups[gi].labels[i]->setBounds(cell.removeFromTop(26));
+                groups[gi].knobs[i]->setBounds(cell);
+            }
         }
     }
     auto vizRow = area.removeFromTop(30);

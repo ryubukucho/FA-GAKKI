@@ -220,6 +220,17 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                       assetIdx);
             currentNote.store(msg.getNoteNumber());
         }
+        else if (msg.isController())
+        {
+            static const char* ccParams[] = {
+                "fineCents", "release", "gain", "hpf", "lpf",
+                "drive", "delayMix", "motion", "fxFreq", "beatFx" };
+            int cc = msg.getControllerNumber();
+            if (cc >= 20 && cc <= 29)
+                if (auto* param = apvts.getParameter(ccParams[cc - 20]))
+                    param->setValueNotifyingHost(
+                        msg.getControllerValue() / 127.0f);
+        }
         else if (msg.isNoteOff())
         {
             for (auto& v : voices)

@@ -54,7 +54,10 @@ struct FAGakkiLookAndFeel : juce::LookAndFeel_V4
         guide.addCentredArc(centre.x, centre.y, radius * 0.97f, radius * 0.97f,
                             0.0f, a0,
                             a0 + juce::MathConstants<float>::pi * 1.5f, true);
-        g.setColour(juce::Colour(0xff2e2e34));
+        auto groupColour = juce::Colour(
+            (juce::uint32) (int) slider.getProperties()
+                .getWithDefault("groupColour", (int) 0xff00c2d1));
+        g.setColour(groupColour.withAlpha(0.35f));
         g.strokePath(guide, juce::PathStrokeType(1.6f));
 
         // Ring (double circle like the reference mark)
@@ -64,7 +67,7 @@ struct FAGakkiLookAndFeel : juce::LookAndFeel_V4
         g.drawEllipse(juce::Rectangle<float>(ringR * 2, ringR * 2)
                           .withCentre(ringCentre),
                       radius * 0.15f);
-        g.setColour(hot ? accent : juce::Colour(0xff8a8a92));
+        g.setColour(hot ? groupColour : groupColour.withAlpha(0.65f));
         g.drawEllipse(juce::Rectangle<float>(ringR * 1.36f, ringR * 1.36f)
                           .withCentre(ringCentre),
                       radius * 0.07f);
@@ -220,6 +223,7 @@ private:
     float autoYaw = 0.0f, autoPitch = 0.0f, autoY = 0.0f, autoZoom = 1.0f;
     float autoOffX = 0.0f, autoOffY = 0.0f;
     int lastDisplayMode = -1;
+    juce::Rectangle<int> groupRects[3];
 
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;

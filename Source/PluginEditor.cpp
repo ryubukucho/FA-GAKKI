@@ -248,7 +248,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         g.setColour(juce::Colour(0xff8a8a92));
         g.setFont(juce::Font(juce::FontOptions(10.5f))
                       .withExtraKerningFactor(0.22f));
-        g.drawText("MAD VIDEO INSTRUMENT", 182, 13, 300, 18,
+        g.drawText("DEEP DARK INSTRUMENT", 182, 13, 300, 18,
                    juce::Justification::left);
         g.setColour(juce::Colour(0xff2c2c30));
         g.fillRect(0, headerHeight - 1, getWidth(), 1);
@@ -315,7 +315,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         auto dest = cell.toFloat().reduced(1.0f);
         float scale = juce::jmin(dest.getWidth() / (float) img.getWidth(),
                                  dest.getHeight() / (float) img.getHeight());
-        float zoom = (1.0f + motion * vel * 0.30f) * beatScale();
+        float zoom = (1.0f + motion * (0.25f + vel * 0.75f)) * beatScale();
         if (fullRoll)
             scale *= 0.62f; // leave headroom so the vertical travel reads clearly
         float w = img.getWidth() * scale * zoom;
@@ -337,9 +337,12 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         g.reduceClipRegion(videoArea);
         float sx = r.getWidth() / (float) img.getWidth();
         float syScale = r.getHeight() / (float) img.getHeight();
-        auto transform = flip
+        float tilt = motion * juce::jlimit(-1.0f, 1.0f, (note - 60) / 20.0f)
+                     * 0.45f * (flip ? -1.0f : 1.0f);
+        auto transform = (flip
             ? juce::AffineTransform::scale(-sx, syScale).translated(r.getRight(), r.getY())
-            : juce::AffineTransform::scale(sx, syScale).translated(r.getX(), r.getY());
+            : juce::AffineTransform::scale(sx, syScale).translated(r.getX(), r.getY()))
+            .rotated(tilt, r.getCentreX(), r.getCentreY());
         g.drawImageTransformed(img, transform);
     };
 
@@ -441,13 +444,13 @@ void FAGakkiEditor::resized()
 
 
 static void drawKimeBurst(juce::Graphics& g, float cx, float cy, float scale,
-                          double tNow)
+                          double tNow, float dirSign = 1.0f)
 {
     // Effects backdrop: a giant glowing male symbol behind the tile,
     // slowly rotating and pulsing.
     float pulse = 1.0f + 0.10f * std::sin((float) tNow * 9.0f);
     float R = scale * 1.55f * pulse;
-    float ang = (float) tNow * 2.6f; // full spin
+    float ang = dirSign * (float) tNow * 2.6f; // full spin, direction varies
     juce::Point<float> dir(std::cos(ang), std::sin(ang));
     juce::Point<float> perp(-dir.y, dir.x);
     juce::ColourGradient glow(juce::Colour(0xffffd54f).withAlpha(0.50f),
@@ -592,11 +595,14 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         ++it;
 
         // The asset tile itself, with glow frame.
-        float kimeScale = (vn.kime ? 1.25f : 1.0f) * beatScale();
+        float motionAmt = proc.apvts.getRawParameterValue("motion")->load();
+        float kimeScale = (vn.kime ? 1.25f : 1.0f) * beatScale()
+                          * (1.0f + motionAmt * 0.45f);
         auto r = juce::Rectangle<float>(tileW * kimeScale, tileH * kimeScale)
                      .withCentre({ cx, cy });
         if (vn.kime)
-            drawKimeBurst(g, cx, cy, tileW * 0.85f, now / sr);
+            drawKimeBurst(g, cx, cy, tileW * 0.85f, now / sr,
+                              (vn.note % 2 == 0) ? 1.0f : -1.0f);
         const auto& asset = proc.assetFor(vn.assetIdx);
         if (! asset.frames.empty())
         {
@@ -738,7 +744,9 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         float z = 0.10f + (float) zNorm * 2.6f;
         float t = juce::jlimit(0.0f, 1.0f,
                                (vn.note - rollLow) / (float) (rollHigh - rollLow));
-        float wx = (t - 0.5f) * 1.15f;
+        float motionAmt = proc.apvts.getRawParameterValue("motion")->load();
+        float wx = (t - 0.5f) * 1.15f
+                   + std::sin((float) age * 5.0f + vn.note) * motionAmt * 0.30f;
         float wy = (0.5f - t) * 0.58f;
         if (vn.kime)
         {
@@ -763,7 +771,8 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
 
         auto r = juce::Rectangle<float>(tileW, tileH).withCentre({ px, py });
         if (vn.kime)
-            drawKimeBurst(g, px, py, tileW * 0.8f * fade, tNow);
+            drawKimeBurst(g, px, py, tileW * 0.8f * fade, tNow,
+                              (vn.note % 2 == 0) ? 1.0f : -1.0f);
         const auto& asset = proc.assetFor(vn.assetIdx);
         if (! asset.frames.empty() && fade > 0.02f)
         {

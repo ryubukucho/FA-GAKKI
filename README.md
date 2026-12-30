@@ -1,4 +1,4 @@
-# FA-gakki
+# FA♂GAKKI
 
 > My name is Van.
 > I'm an artist, a performance artist.

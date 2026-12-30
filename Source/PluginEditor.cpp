@@ -94,7 +94,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
 
     // Piano-roll background: one row per semitone over C2..C6, C rows marked.
     constexpr int rollLow = 36, rollHigh = 84;
-    auto rollY = [&videoArea](int note) {
+    auto rollY = [&](int note) {
         float t = juce::jlimit(0.0f, 1.0f, (note - rollLow) / (float) (rollHigh - rollLow));
         return videoArea.getBottom() - t * videoArea.getHeight();
     };

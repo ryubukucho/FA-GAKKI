@@ -238,8 +238,10 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
     const float speed = proc.apvts.getRawParameterValue("vizSpeed")->load();
     const double sr = 48000.0;
     const int64_t now = proc.totalSamples.load();
-    const float pxPerSec = (vertical ? area.getHeight() : area.getWidth())
-                           * 0.28f * speed;
+    // Notes spawn at the far edge, cross the hit line after ~1.2s/speed,
+    // and keep scrolling past it, so they are visible on both sides.
+    const float approach = (vertical ? area.getHeight() : area.getWidth()) * 0.86f;
+    const float pxPerSec = approach * speed / 1.2f;
     constexpr int rollLow = 36, rollHigh = 84;
     auto pitchT = [&](int note) {
         return juce::jlimit(0.0f, 1.0f,
@@ -283,14 +285,14 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
             std::fmod(vn.note % 12 / 12.0f + 0.52f, 1.0f), 0.85f, 1.0f, 1.0f);
 
         float cx, cy;
-        // Head sits on the hit line at note-on, then scrolls past it.
         if (vertical) { cx = area.getX() + t * area.getWidth();
-                        cy = hitPos + head; }
-        else          { cx = hitPos - head;
+                        cy = hitPos - approach + head; }
+        else          { cx = hitPos + approach - head;
                         cy = area.getBottom() - t * area.getHeight(); }
 
         bool past = vertical ? (cy - trailLen > area.getBottom() + tileH)
                              : (cx + trailLen < area.getX() - tileW);
+        bool crossed = vertical ? (cy >= hitPos) : (cx <= hitPos);
         if (past && vn.endSample >= 0) { it = vizNotes.erase(it); continue; }
         ++it;
 
@@ -318,20 +320,24 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
             double pos = std::fmod(age, proc.asset.duration);
             int frameIdx = proc.asset.frameIndexAt(pos);
             auto img = proc.asset.frames[(size_t) frameIdx];
-            juce::Graphics::ScopedSaveState save(g);
-            g.reduceClipRegion(r.toNearestInt());
-            float sx = r.getWidth() / (float) img.getWidth();
-            float sy = r.getHeight() / (float) img.getHeight();
-            auto transform = vn.flip
-                ? juce::AffineTransform::scale(-sx, sy).translated(r.getRight(), r.getY())
-                : juce::AffineTransform::scale(sx, sy).translated(r.getX(), r.getY());
-            g.drawImageTransformed(img, transform);
+            g.setOpacity(1.0f);
+            if (vn.flip)
+            {
+                float sx = r.getWidth() / (float) img.getWidth();
+                float sy = r.getHeight() / (float) img.getHeight();
+                g.drawImageTransformed(img,
+                    juce::AffineTransform::scale(-sx, sy)
+                        .translated(r.getRight(), r.getY()));
+            }
+            else
+            {
+                g.drawImage(img, r, juce::RectanglePlacement::fillDestination);
+            }
         }
         g.setColour(neon);
         g.drawRoundedRectangle(r, 6.0f, 1.6f);
 
         // Particle burst when the head crosses the hit line.
-        bool crossed = true; // head starts on the hit line
         if (crossed && ! vn.hitFired)
         {
             vn.hitFired = true;

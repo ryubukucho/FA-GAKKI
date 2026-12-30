@@ -248,7 +248,7 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         g.setColour(juce::Colour(0xff8a8a92));
         g.setFont(juce::Font(juce::FontOptions(10.5f))
                       .withExtraKerningFactor(0.22f));
-        g.drawText("DEEP DARK INSTRUMENT", 182, 13, 300, 18,
+        g.drawText("DEEP DARK INSTRUMENTS", 182, 13, 300, 18,
                    juce::Justification::left);
         g.setColour(juce::Colour(0xff2c2c30));
         g.fillRect(0, headerHeight - 1, getWidth(), 1);

@@ -50,6 +50,11 @@ private:
     juce::Label flipLabel, reverseLabel, displayLabel, scrollLabel;
     juce::Slider vizSpeedSlider, camYawSlider, camPitchSlider;
     juce::Label vizSpeedLabel, camYawLabel, camPitchLabel;
+    juce::Slider vizYSlider, vizZoomSlider;
+    juce::Label vizYLabel, vizZoomLabel;
+    juce::ToggleButton autoCamButton { "Auto Cam" };
+    float autoYaw = 0.0f, autoPitch = 0.0f, autoY = 0.0f, autoZoom = 1.0f;
+    int lastDisplayMode = -1;
 
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -59,6 +64,9 @@ private:
     std::unique_ptr<ButtonAtt> rootLockAtt, loopAtt;
     std::unique_ptr<ComboAtt> flipAtt, reverseAtt, displayAtt, scrollAtt;
     std::unique_ptr<SliderAtt> vizSpeedAtt, camYawAtt, camPitchAtt;
+    std::unique_ptr<SliderAtt> vizYAtt, vizZoomAtt;
+    using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
+    std::unique_ptr<ButtonAtt> autoCamAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FAGakkiEditor)
 };

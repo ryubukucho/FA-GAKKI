@@ -57,7 +57,7 @@ FAGakkiProcessor::createLayout()
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.0f));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { "displayMode", 1 }, "Display",
-        juce::StringArray { "Tiles", "Visualizer" }, 0));
+        juce::StringArray { "Tiles", "Visualizer", "3D Space" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { "scrollDir", 1 }, "Scroll",
         juce::StringArray { "Vertical", "Horizontal" }, 0));

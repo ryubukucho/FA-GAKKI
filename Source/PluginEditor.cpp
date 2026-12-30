@@ -1,7 +1,6 @@
 #include "PluginEditor.h"
 
 static constexpr int controlHeight = 214;
-static void drawSparkles(juce::Graphics& g, juce::Rectangle<int> area);
 
 FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     : AudioProcessorEditor(&p), proc(p)
@@ -38,7 +37,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     };
     setupCombo(flipBox, flipLabel, "Flip", { "Off", "Alternate", "Always" });
     setupCombo(reverseBox, reverseLabel, "Reverse", { "Off", "Video", "Audio+Video" });
-    setupCombo(displayBox, displayLabel, "Display", { "Tiles", "Visualizer" });
+    setupCombo(displayBox, displayLabel, "Display", { "Tiles", "Visualizer", "3D Space" });
     setupCombo(scrollBox, scrollLabel, "Scroll", { "Vertical", "Horizontal" });
     setupSlider(vizSpeedSlider, vizSpeedLabel, "Viz Spd");
     addAndMakeVisible(noteLabel);
@@ -82,6 +81,15 @@ void FAGakkiEditor::pollEvents()
         else if (auto it = vizNotes.find(serial); it != vizNotes.end())
             it->second.endSample = e.atSample.load();
     }
+    int64_t now = proc.totalSamples.load();
+    for (auto it = vizNotes.begin(); it != vizNotes.end();)
+    {
+        if (it->second.endSample >= 0
+            && now - it->second.startSample > 48000 * 10)
+            it = vizNotes.erase(it);
+        else
+            ++it;
+    }
 }
 
 void FAGakkiEditor::timerCallback()
@@ -119,11 +127,9 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     auto area = getLocalBounds().reduced(10);
     auto videoArea = area.removeFromTop(area.getHeight() - controlHeight);
     const float motion = proc.apvts.getRawParameterValue("motion")->load();
-    if (proc.apvts.getRawParameterValue("displayMode")->load() > 0.5f)
-    {
-        paintVisualizer(g, videoArea);
-        return;
-    }
+    float displayMode = proc.apvts.getRawParameterValue("displayMode")->load();
+    if (displayMode > 1.5f) { paintSpace(g, videoArea); return; }
+    if (displayMode > 0.5f) { paintVisualizer(g, videoArea); return; }
 
     constexpr int rollLow = 36, rollHigh = 84;
     auto rollY = [&](int note) {
@@ -187,7 +193,6 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     {
         auto& t = shownTiles[0];
         drawFrame(t.frame, videoArea, t.flip, t.note, t.velPct / 100.0f, true);
-        if (t.kime) drawSparkles(g, videoArea);
         return;
     }
     int cols = (int) std::ceil(std::sqrt((double) n));
@@ -235,21 +240,6 @@ void FAGakkiEditor::resized()
     vizSpeedSlider.setBounds(vizRow.withTrimmedLeft(64));
 }
 
-static void drawSparkles(juce::Graphics& g, juce::Rectangle<int> area)
-{
-    juce::Random rng((int) juce::Time::getMillisecondCounter() / 90);
-    for (int i = 0; i < 26; ++i)
-    {
-        float x = area.getX() + rng.nextFloat() * area.getWidth();
-        float y = area.getY() + rng.nextFloat() * area.getHeight();
-        float r = 3.0f + rng.nextFloat() * 9.0f;
-        g.setColour(juce::Colour(0xffffd54f).withAlpha(0.55f + rng.nextFloat() * 0.45f));
-        juce::Path star;
-        star.addStar({ x, y }, 4, r * 0.28f, r, rng.nextFloat());
-        g.fillPath(star);
-    }
-}
-
 void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area)
 {
     const bool vertical =
@@ -275,18 +265,6 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
     g.fillRect(area);
     const float hitPos = vertical ? area.getY() + area.getHeight() * 0.86f
                                   : area.getX() + area.getWidth() * 0.14f;
-    for (int i = 6; i >= 1; --i)
-    {
-        g.setColour(juce::Colour(0x00e5ff).withAlpha(0.035f));
-        if (vertical)
-            g.fillRect(area.getX(), (int) hitPos - i * 3, area.getWidth(), i * 6);
-        else
-            g.fillRect((int) hitPos - i * 3, area.getY(), i * 6, area.getHeight());
-    }
-    g.setColour(juce::Colour(0xff00e5ff));
-    if (vertical) g.drawHorizontalLine((int) hitPos, (float) area.getX(), (float) area.getRight());
-    else          g.drawVerticalLine((int) hitPos, (float) area.getY(), (float) area.getBottom());
-
     const float tileW = juce::jlimit(44.0f, 110.0f, area.getWidth() * 0.11f);
     const float tileH = tileW * 0.75f;
     juce::Random rng;
@@ -366,8 +344,6 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         }
         g.setColour(vn.kime ? juce::Colour(0xffffd54f) : neon);
         g.drawRoundedRectangle(r, 6.0f, vn.kime ? 2.6f : 1.6f);
-        if (vn.kime)
-            drawSparkles(g, r.expanded(26.0f).toNearestInt());
 
         // Particle burst when the head crosses the hit line.
         if (crossed && ! vn.hitFired)
@@ -377,7 +353,7 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
                 rings.push_back({ vertical ? cx : hitPos,
                                   vertical ? hitPos : cy, 6.0f, 1.0f,
                                   juce::Colour(0xffffd54f) });
-            for (int i = 0; i < (vn.kime ? 46 : 14); ++i)
+            for (int i = 0; i < (vn.kime ? 46 : 0); ++i)
             {
                 float ang = rng.nextFloat() * juce::MathConstants<float>::twoPi;
                 float spd = (0.6f + rng.nextFloat() * 2.4f)
@@ -403,6 +379,157 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
     }
 
     // Particles.
+    for (auto it = particles.begin(); it != particles.end();)
+    {
+        it->x += it->vx; it->y += it->vy;
+        it->vy += 0.03f;
+        it->life -= 0.03f;
+        if (it->life <= 0.0f) { it = particles.erase(it); continue; }
+        g.setColour(it->colour.withAlpha(it->life * 0.9f));
+        g.fillEllipse(it->x - 2.0f, it->y - 2.0f, 4.0f, 4.0f);
+        ++it;
+    }
+}
+
+void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
+{
+    // FPS view: notes fly from deep space toward the camera and past it.
+    const float speed = proc.apvts.getRawParameterValue("vizSpeed")->load();
+    const double sr = 48000.0;
+    const int64_t now = proc.totalSamples.load();
+    const float cx = area.getCentreX(), cy = area.getCentreY();
+    const float focal = area.getHeight() * 0.9f;
+    const double crossTime = 1.6 / speed; // seconds from spawn to camera
+    juce::Random rng;
+
+    g.fillAll(juce::Colour(0xff02030a));
+
+    // Warp starfield streaming past the camera.
+    double tNow = now / sr;
+    juce::Random starRng(12345);
+    for (int i = 0; i < 220; ++i)
+    {
+        float sx = starRng.nextFloat() * 2.0f - 1.0f;
+        float sy = starRng.nextFloat() * 2.0f - 1.0f;
+        float phase = starRng.nextFloat();
+        float z = 1.0f - std::fmod(phase + (float) (tNow * 0.14 * speed), 1.0f);
+        z = 0.04f + z * 0.96f;
+        float px = cx + sx * focal / z * 0.55f;
+        float py = cy + sy * focal / z * 0.55f;
+        if (! area.contains((int) px, (int) py)) continue;
+        float bright = juce::jlimit(0.0f, 1.0f, 1.1f - z);
+        float len = (1.0f - z) * 26.0f;
+        float dx = px - cx, dy = py - cy;
+        float dl = std::sqrt(dx * dx + dy * dy) + 0.001f;
+        g.setColour(juce::Colours::white.withAlpha(bright * 0.9f));
+        g.drawLine(px, py, px + dx / dl * len, py + dy / dl * len,
+                   0.6f + bright * 1.6f);
+    }
+
+    // Receding tunnel rings for depth.
+    for (int i = 0; i < 7; ++i)
+    {
+        float z = 0.18f + i * 0.16f
+                  - std::fmod((float) (tNow * 0.14 * speed), 0.16f);
+        float w = area.getWidth() * 0.62f / z * 0.35f;
+        float h = area.getHeight() * 0.62f / z * 0.35f;
+        g.setColour(juce::Colour(0xff2244aa).withAlpha(juce::jlimit(0.0f, 0.5f, 0.55f - z * 0.4f)));
+        g.drawRoundedRectangle(juce::Rectangle<float>(w, h).withCentre({ cx, cy }),
+                               18.0f, 1.2f);
+    }
+
+    constexpr int rollLow = 36, rollHigh = 84;
+    // Far notes first so near ones overlap correctly.
+    std::vector<VizNote*> order;
+    for (auto& [serial, vn] : vizNotes) order.push_back(&vn);
+    std::sort(order.begin(), order.end(), [&](VizNote* a, VizNote* b) {
+        return a->startSample < b->startSample;
+    });
+
+    for (auto* vnp : order)
+    {
+        auto& vn = *vnp;
+        double age = (now - vn.startSample) / sr;
+        double zNorm = 1.0 - age / crossTime; // 1 = far, 0 = camera
+        if (zNorm < -0.22) continue;
+        float z = 0.10f + (float) juce::jmax(0.0, zNorm) * 2.6f;
+        float t = juce::jlimit(0.0f, 1.0f,
+                               (vn.note - rollLow) / (float) (rollHigh - rollLow));
+        float wx = (t - 0.5f) * 1.7f;
+        float wy = (0.5f - t) * 0.85f;
+        if (vn.kime && zNorm < 0.0)
+        {
+            float flyT = (float) (-zNorm * crossTime);
+            wx += flyT * 0.8f;
+            wy -= flyT * 0.8f;
+        }
+        float px = cx + wx * focal / z * 0.42f;
+        float py = cy + wy * focal / z * 0.42f;
+        float scale = focal / z * 0.16f * (vn.kime ? 1.25f : 1.0f);
+        float tileW = scale, tileH = scale * 0.75f;
+        juce::Colour neon = juce::Colour::fromHSV(
+            std::fmod(vn.note % 12 / 12.0f + 0.52f, 1.0f), 0.85f, 1.0f, 1.0f);
+        float fade = juce::jlimit(0.0f, 1.0f, (float) (zNorm + 0.22) / 0.22f)
+                     * juce::jlimit(0.0f, 1.0f, (float) (1.05 - zNorm) / 0.25f + 0.35f);
+
+        // Neon trail stretching back into space.
+        float trailZ = z + 0.55f;
+        float tx = cx + wx * focal / trailZ * 0.42f;
+        float ty = cy + wy * focal / trailZ * 0.42f;
+        g.setColour(neon.withAlpha(0.5f * fade));
+        g.drawLine(tx, ty, px, py, juce::jmax(1.0f, tileW * 0.10f));
+
+        auto r = juce::Rectangle<float>(tileW, tileH).withCentre({ px, py });
+        for (int i = 3; i >= 1; --i)
+        {
+            g.setColour(neon.withAlpha((0.08f + 0.08f * vn.vel) * fade));
+            g.drawRoundedRectangle(r.expanded((float) i * 3.0f), 8.0f, 2.0f);
+        }
+        if (! proc.asset.frames.empty() && fade > 0.02f)
+        {
+            double pos = std::fmod(age, proc.asset.duration);
+            auto img = proc.asset.frames[(size_t) proc.asset.frameIndexAt(pos)];
+            g.setOpacity(fade);
+            if (vn.flip)
+            {
+                float sx = r.getWidth() / (float) img.getWidth();
+                float sy = r.getHeight() / (float) img.getHeight();
+                g.drawImageTransformed(img,
+                    juce::AffineTransform::scale(-sx, sy)
+                        .translated(r.getRight(), r.getY()));
+            }
+            else
+                g.drawImage(img, r, juce::RectanglePlacement::fillDestination);
+            g.setOpacity(1.0f);
+        }
+        g.setColour((vn.kime ? juce::Colour(0xffffd54f) : neon).withAlpha(fade));
+        g.drawRoundedRectangle(r, 6.0f, vn.kime ? 2.6f : 1.6f);
+
+        if (vn.kime && zNorm <= 0.0 && ! vn.hitFired)
+        {
+            vn.hitFired = true;
+            rings.push_back({ px, py, 8.0f, 1.0f, juce::Colour(0xffffd54f) });
+            for (int i = 0; i < 46; ++i)
+            {
+                float ang = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+                float spd = (0.6f + rng.nextFloat() * 2.4f) * 2.2f;
+                particles.push_back({ px, py, std::cos(ang) * spd,
+                                      std::sin(ang) * spd, 1.0f,
+                                      juce::Colour(0xffffd54f) });
+            }
+        }
+    }
+
+    for (auto it = rings.begin(); it != rings.end();)
+    {
+        it->radius += 8.0f;
+        it->life -= 0.045f;
+        if (it->life <= 0.0f) { it = rings.erase(it); continue; }
+        g.setColour(it->colour.withAlpha(it->life * 0.8f));
+        g.drawEllipse(it->x - it->radius, it->y - it->radius,
+                      it->radius * 2.0f, it->radius * 2.0f, 3.0f);
+        ++it;
+    }
     for (auto it = particles.begin(); it != particles.end();)
     {
         it->x += it->vx; it->y += it->vy;

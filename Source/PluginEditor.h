@@ -35,6 +35,7 @@ private:
     std::vector<Particle> particles;
     void pollEvents();
     void paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area);
+    void paintSpace(juce::Graphics& g, juce::Rectangle<int> area);
 
     juce::Slider fineSlider, releaseSlider, gainSlider, motionSlider;
     juce::Slider hpfSlider, lpfSlider, driveSlider, delaySlider;

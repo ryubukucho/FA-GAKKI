@@ -1,6 +1,6 @@
 #include "PluginEditor.h"
 
-static constexpr int controlHeight = 176;
+static constexpr int controlHeight = 214;
 
 FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     : AudioProcessorEditor(&p), proc(p)
@@ -37,6 +37,9 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     };
     setupCombo(flipBox, flipLabel, "Flip", { "Off", "Alternate", "Always" });
     setupCombo(reverseBox, reverseLabel, "Reverse", { "Off", "Video", "Audio+Video" });
+    setupCombo(displayBox, displayLabel, "Display", { "Tiles", "Visualizer" });
+    setupCombo(scrollBox, scrollLabel, "Scroll", { "Vertical", "Horizontal" });
+    setupSlider(vizSpeedSlider, vizSpeedLabel, "Viz Spd");
     addAndMakeVisible(noteLabel);
     noteLabel.setJustificationType(juce::Justification::centredRight);
 
@@ -52,15 +55,36 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     loopAtt = std::make_unique<ButtonAtt>(proc.apvts, "loop", loopButton);
     flipAtt = std::make_unique<ComboAtt>(proc.apvts, "flipMode", flipBox);
     reverseAtt = std::make_unique<ComboAtt>(proc.apvts, "reverseMode", reverseBox);
+    displayAtt = std::make_unique<ComboAtt>(proc.apvts, "displayMode", displayBox);
+    scrollAtt = std::make_unique<ComboAtt>(proc.apvts, "scrollDir", scrollBox);
+    vizSpeedAtt = std::make_unique<SliderAtt>(proc.apvts, "vizSpeed", vizSpeedSlider);
 
     setResizable(true, true);
     setResizeLimits(480, 380, 1600, 1200);
-    setSize(760, 600);
+    setSize(760, 640);
     startTimerHz(60);
+}
+
+void FAGakkiEditor::pollEvents()
+{
+    int write = proc.eventWrite.load();
+    if (write - lastEventRead > FAGakkiProcessor::maxEvents)
+        lastEventRead = write - FAGakkiProcessor::maxEvents;
+    for (; lastEventRead < write; ++lastEventRead)
+    {
+        auto& e = proc.events[lastEventRead % FAGakkiProcessor::maxEvents];
+        uint64_t serial = e.serial.load();
+        if (e.kind.load() == 1)
+            vizNotes[serial] = { e.note.load(), e.atSample.load(), -1,
+                                 e.vel.load(), e.flip.load(), false };
+        else if (auto it = vizNotes.find(serial); it != vizNotes.end())
+            it->second.endSample = e.atSample.load();
+    }
 }
 
 void FAGakkiEditor::timerCallback()
 {
+    pollEvents();
     std::vector<Tile> tiles;
     for (int i = 0; i < FAGakkiProcessor::maxVoices; ++i)
     {
@@ -77,8 +101,9 @@ void FAGakkiEditor::timerCallback()
               [](const Tile& a, const Tile& b) { return a.note < b.note; });
     if (tiles != shownTiles)
         shownTiles = tiles;
-    if (! shownTiles.empty())
-        repaint(); // keep animating the piano-roll Y smoothing
+    if (! shownTiles.empty()
+        || proc.apvts.getRawParameterValue("displayMode")->load() > 0.5f)
+        repaint(); // keep animating Y smoothing / visualizer scroll
     int note = proc.currentNote.load();
     noteLabel.setText(note >= 0 ? juce::MidiMessage::getMidiNoteName(note, true, true, 4)
                                 : juce::String(),
@@ -91,33 +116,17 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     auto area = getLocalBounds().reduced(10);
     auto videoArea = area.removeFromTop(area.getHeight() - controlHeight);
     const float motion = proc.apvts.getRawParameterValue("motion")->load();
+    if (proc.apvts.getRawParameterValue("displayMode")->load() > 0.5f)
+    {
+        paintVisualizer(g, videoArea);
+        return;
+    }
 
-    // Piano-roll background: one row per semitone over C2..C6, C rows marked.
     constexpr int rollLow = 36, rollHigh = 84;
     auto rollY = [&](int note) {
         float t = juce::jlimit(0.0f, 1.0f, (note - rollLow) / (float) (rollHigh - rollLow));
         return videoArea.getBottom() - t * videoArea.getHeight();
     };
-    if (motion > 0.01f)
-    {
-        for (int note = rollLow; note <= rollHigh; ++note)
-        {
-            float y = rollY(note);
-            bool isC = (note % 12 == 0);
-            g.setColour(isC ? juce::Colour(0x55ffffff) : juce::Colour(0x18ffffff));
-            g.drawHorizontalLine((int) y, (float) videoArea.getX(),
-                                 (float) videoArea.getRight());
-            if (isC)
-            {
-                g.setColour(juce::Colour(0x99ffffff));
-                g.setFont(11.0f);
-                g.drawText(juce::MidiMessage::getMidiNoteName(note, true, true, 4),
-                           videoArea.getX() + 2, (int) y - 13, 36, 12,
-                           juce::Justification::left);
-            }
-        }
-    }
-
     auto drawFrame = [this, &g, motion, &rollY, &videoArea]
         (int frameIdx, juce::Rectangle<int> cell, bool flip, int note, float vel,
          bool fullRoll)
@@ -216,4 +225,137 @@ void FAGakkiEditor::resized()
     sliderRow(releaseSlider, hpfSlider);
     sliderRow(gainSlider, lpfSlider);
     sliderRow(driveSlider, delaySlider);
+    auto vizRow = area.removeFromTop(30);
+    displayBox.setBounds(vizRow.removeFromLeft(210).withTrimmedLeft(58));
+    scrollBox.setBounds(vizRow.removeFromLeft(190).withTrimmedLeft(52));
+    vizSpeedSlider.setBounds(vizRow.withTrimmedLeft(64));
+}
+
+void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area)
+{
+    const bool vertical =
+        proc.apvts.getRawParameterValue("scrollDir")->load() < 0.5f;
+    const float speed = proc.apvts.getRawParameterValue("vizSpeed")->load();
+    const double sr = 48000.0;
+    const int64_t now = proc.totalSamples.load();
+    const float pxPerSec = (vertical ? area.getHeight() : area.getWidth())
+                           * 0.28f * speed;
+    constexpr int rollLow = 36, rollHigh = 84;
+    auto pitchT = [&](int note) {
+        return juce::jlimit(0.0f, 1.0f,
+                            (note - rollLow) / (float) (rollHigh - rollLow));
+    };
+
+    // Deep-space backdrop with a soft vignette glow at the hit line.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0a0e24),
+                                           area.getCentre().toFloat(),
+                                           juce::Colour(0xff14161a),
+                                           area.getBottomLeft().toFloat(), true));
+    g.fillRect(area);
+    const float hitPos = vertical ? area.getY() + area.getHeight() * 0.86f
+                                  : area.getX() + area.getWidth() * 0.14f;
+    for (int i = 6; i >= 1; --i)
+    {
+        g.setColour(juce::Colour(0x00e5ff).withAlpha(0.035f));
+        if (vertical)
+            g.fillRect(area.getX(), (int) hitPos - i * 3, area.getWidth(), i * 6);
+        else
+            g.fillRect((int) hitPos - i * 3, area.getY(), i * 6, area.getHeight());
+    }
+    g.setColour(juce::Colour(0xff00e5ff));
+    if (vertical) g.drawHorizontalLine((int) hitPos, (float) area.getX(), (float) area.getRight());
+    else          g.drawVerticalLine((int) hitPos, (float) area.getY(), (float) area.getBottom());
+
+    const float tileW = juce::jlimit(44.0f, 110.0f, area.getWidth() * 0.11f);
+    const float tileH = tileW * 0.75f;
+    juce::Random rng;
+
+    for (auto it = vizNotes.begin(); it != vizNotes.end();)
+    {
+        auto& vn = it->second;
+        double age = (now - vn.startSample) / sr;
+        double dur = vn.endSample >= 0 ? (vn.endSample - vn.startSample) / sr
+                                       : age;
+        float head = (float) (age * pxPerSec);       // distance travelled
+        float trailLen = (float) (dur * pxPerSec);
+        float t = pitchT(vn.note);
+        juce::Colour neon = juce::Colour::fromHSV(
+            std::fmod(vn.note % 12 / 12.0f + 0.52f, 1.0f), 0.85f, 1.0f, 1.0f);
+
+        float cx, cy;
+        // Head sits on the hit line at note-on, then scrolls past it.
+        if (vertical) { cx = area.getX() + t * area.getWidth();
+                        cy = hitPos + head; }
+        else          { cx = hitPos - head;
+                        cy = area.getBottom() - t * area.getHeight(); }
+
+        bool past = vertical ? (cy - trailLen > area.getBottom() + tileH)
+                             : (cx + trailLen < area.getX() - tileW);
+        if (past && vn.endSample >= 0) { it = vizNotes.erase(it); continue; }
+        ++it;
+
+        // Neon trail behind the tile.
+        juce::Rectangle<float> trail;
+        if (vertical) trail = { cx - tileW * 0.32f, cy - trailLen, tileW * 0.64f, trailLen };
+        else          trail = { cx, cy - tileH * 0.32f, trailLen, tileH * 0.64f };
+        auto grad = vertical
+            ? juce::ColourGradient(neon.withAlpha(0.55f), cx, cy,
+                                   neon.withAlpha(0.0f), cx, cy - trailLen, false)
+            : juce::ColourGradient(neon.withAlpha(0.55f), cx, cy,
+                                   neon.withAlpha(0.0f), cx + trailLen, cy, false);
+        g.setGradientFill(grad);
+        g.fillRoundedRectangle(trail, 6.0f);
+
+        // The asset tile itself, with glow frame.
+        auto r = juce::Rectangle<float>(tileW, tileH).withCentre({ cx, cy });
+        for (int i = 3; i >= 1; --i)
+        {
+            g.setColour(neon.withAlpha(0.10f + 0.08f * vn.vel));
+            g.drawRoundedRectangle(r.expanded((float) i * 3.0f), 8.0f, 2.0f);
+        }
+        if (! proc.asset.frames.empty())
+        {
+            double pos = std::fmod(age, proc.asset.duration);
+            int frameIdx = proc.asset.frameIndexAt(pos);
+            auto img = proc.asset.frames[(size_t) frameIdx];
+            juce::Graphics::ScopedSaveState save(g);
+            g.reduceClipRegion(r.toNearestInt());
+            float sx = r.getWidth() / (float) img.getWidth();
+            float sy = r.getHeight() / (float) img.getHeight();
+            auto transform = vn.flip
+                ? juce::AffineTransform::scale(-sx, sy).translated(r.getRight(), r.getY())
+                : juce::AffineTransform::scale(sx, sy).translated(r.getX(), r.getY());
+            g.drawImageTransformed(img, transform);
+        }
+        g.setColour(neon);
+        g.drawRoundedRectangle(r, 6.0f, 1.6f);
+
+        // Particle burst when the head crosses the hit line.
+        bool crossed = true; // head starts on the hit line
+        if (crossed && ! vn.hitFired)
+        {
+            vn.hitFired = true;
+            for (int i = 0; i < 14; ++i)
+            {
+                float ang = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+                float spd = 0.6f + rng.nextFloat() * 2.4f;
+                particles.push_back({ vertical ? cx : hitPos,
+                                      vertical ? hitPos : cy,
+                                      std::cos(ang) * spd, std::sin(ang) * spd,
+                                      1.0f, neon });
+            }
+        }
+    }
+
+    // Particles.
+    for (auto it = particles.begin(); it != particles.end();)
+    {
+        it->x += it->vx; it->y += it->vy;
+        it->vy += 0.03f;
+        it->life -= 0.03f;
+        if (it->life <= 0.0f) { it = particles.erase(it); continue; }
+        g.setColour(it->colour.withAlpha(it->life * 0.9f));
+        g.fillEllipse(it->x - 2.0f, it->y - 2.0f, 4.0f, 4.0f);
+        ++it;
+    }
 }

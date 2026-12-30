@@ -54,6 +54,15 @@ FAGakkiProcessor::createLayout()
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "drive", 1 }, "Drive",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { "displayMode", 1 }, "Display",
+        juce::StringArray { "Tiles", "Visualizer" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { "scrollDir", 1 }, "Scroll",
+        juce::StringArray { "Vertical", "Horizontal" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "vizSpeed", 1 }, "Viz Speed",
+        juce::NormalisableRange<float>(0.2f, 3.0f, 0.01f), 1.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "delayMix", 1 }, "Delay Mix",
         juce::NormalisableRange<float>(0.0f, 0.8f, 0.01f), 0.0f));
@@ -140,13 +149,18 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                                 effRoot, loop, 3.0f,
                                 flip, reverseMode >= 1, reverseMode >= 2);
             voices[idx].serial = nextSerial++;
+            pushEvent(msg.getNoteNumber(), 1, voices[idx].serial,
+                      msg.getFloatVelocity(), flip);
             currentNote.store(msg.getNoteNumber());
         }
         else if (msg.isNoteOff())
         {
             for (auto& v : voices)
                 if (v.active && v.note == msg.getNoteNumber() && ! v.releasing)
+                {
                     v.release(releaseMs);
+                    pushEvent(v.note, 0, v.serial, 0.0f, v.flip);
+                }
         }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
         {
@@ -155,6 +169,8 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         }
     }
     renderUpTo(numSamples);
+    sampleCounter += numSamples;
+    totalSamples.store(sampleCounter);
 
     // ---- Master EQ / drive / delay ----
     {
@@ -237,6 +253,20 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     }
     playing.store(anyActive);
     currentNote.store(latestNote);
+}
+
+void FAGakkiProcessor::pushEvent(int note, int kind, uint64_t serial,
+                                 float vel, bool flip)
+{
+    int idx = eventWrite.load() % maxEvents;
+    auto& e = events[idx];
+    e.note.store(note);
+    e.kind.store(kind);
+    e.serial.store(serial);
+    e.atSample.store(sampleCounter);
+    e.vel.store(vel);
+    e.flip.store(flip);
+    eventWrite.store(eventWrite.load() + 1);
 }
 
 void FAGakkiProcessor::getStateInformation(juce::MemoryBlock& destData)

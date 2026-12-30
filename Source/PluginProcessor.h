@@ -44,6 +44,17 @@ public:
     std::atomic<int> voiceNote[maxVoices];
     std::atomic<double> voicePos[maxVoices];
     std::atomic<uint64_t> voiceSerial[maxVoices];
+    // Note event ring for the visualizer (audio thread writes, editor reads)
+    struct NoteEvent { std::atomic<int> note{-1}; std::atomic<int> kind{0};
+                       std::atomic<uint64_t> serial{0};
+                       std::atomic<int64_t> atSample{0};
+                       std::atomic<float> vel{0.0f};
+                       std::atomic<bool> flip{false}; };
+    static constexpr int maxEvents = 128;
+    NoteEvent events[maxEvents];
+    std::atomic<int> eventWrite { 0 };
+    std::atomic<int64_t> totalSamples { 0 };
+
     std::atomic<bool> voiceFlip[maxVoices];
     std::atomic<bool> voiceReverse[maxVoices];
     std::atomic<float> voiceVel[maxVoices];
@@ -53,6 +64,8 @@ private:
 
     Voice voices[maxVoices];
     uint64_t nextSerial = 1;
+    int64_t sampleCounter = 0;
+    void pushEvent(int note, int kind, uint64_t serial, float vel, bool flip);
     bool flipState = false;
 
     // Master EQ / drive / delay state

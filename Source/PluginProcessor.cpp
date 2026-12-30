@@ -87,6 +87,9 @@ FAGakkiProcessor::createLayout()
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "kimeFx", 1 }, "Effects", true));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { "fxFreq", 1 }, "FX Freq",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { "delayMix", 1 }, "Delay Mix",
         juce::NormalisableRange<float>(0.0f, 0.8f, 0.01f), 0.0f));
     return { params.begin(), params.end() };
@@ -196,7 +199,10 @@ void FAGakkiProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                             double frac = *ppq - std::floor(*ppq);
                             if (frac < 0.06 || frac > 0.94) ++score;
                         }
-                voices[idx].kime = score >= 2 || msg.getFloatVelocity() >= 0.98f;
+                float fxFreq = apvts.getRawParameterValue("fxFreq")->load();
+                int needed = fxFreq < 0.33f ? 3 : (fxFreq < 0.75f ? 2 : 1);
+                voices[idx].kime = score >= needed
+                                   || msg.getFloatVelocity() >= 0.98f;
                 lastNoteOnSample = sampleCounter;
                 lastNoteNumber = msg.getNoteNumber();
             }

@@ -35,6 +35,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     setupKnob(lpfSlider, lpfLabel, "LPF", 20000.0);
     setupKnob(driveSlider, driveLabel, "Drive", 0.0);
     setupKnob(delaySlider, delayLabel, "Delay", 0.0);
+    setupKnob(fxFreqSlider, fxFreqLabel, "FX Freq", 0.5);
 
     addAndMakeVisible(rootLockButton);
     addAndMakeVisible(loopButton);
@@ -89,6 +90,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     assetRandomAtt = std::make_unique<ButtonAtt>(proc.apvts, "assetRandom",
                                                  assetRandomButton);
     kimeFxAtt = std::make_unique<ButtonAtt>(proc.apvts, "kimeFx", kimeFxButton);
+    fxFreqAtt = std::make_unique<SliderAtt>(proc.apvts, "fxFreq", fxFreqSlider);
 
     setResizable(true, true);
     setResizeLimits(480, 380, 1600, 1200);
@@ -353,12 +355,12 @@ void FAGakkiEditor::resized()
         auto knobRow = area.removeFromTop(108);
         juce::Slider* knobs[] = { &fineSlider, &motionSlider, &releaseSlider,
                                   &hpfSlider, &gainSlider, &lpfSlider,
-                                  &driveSlider, &delaySlider };
+                                  &driveSlider, &delaySlider, &fxFreqSlider };
         juce::Label* labels[] = { &fineLabel, &motionLabel, &releaseLabel,
                                   &hpfLabel, &gainLabel, &lpfLabel,
-                                  &driveLabel, &delayLabel };
-        int cellW = knobRow.getWidth() / 8;
-        for (int i = 0; i < 8; ++i)
+                                  &driveLabel, &delayLabel, &fxFreqLabel };
+        int cellW = knobRow.getWidth() / 9;
+        for (int i = 0; i < 9; ++i)
         {
             auto cell = knobRow.removeFromLeft(cellW);
             labels[i]->setBounds(cell.removeFromTop(16));
@@ -387,8 +389,7 @@ static void drawKimeBurst(juce::Graphics& g, float cx, float cy, float scale,
     // slowly rotating and pulsing.
     float pulse = 1.0f + 0.10f * std::sin((float) tNow * 9.0f);
     float R = scale * 1.55f * pulse;
-    float ang = -juce::MathConstants<float>::pi * 0.25f
-                + 0.35f * std::sin((float) tNow * 1.6f);
+    float ang = (float) tNow * 2.6f; // full spin
     juce::Point<float> dir(std::cos(ang), std::sin(ang));
     juce::Point<float> perp(-dir.y, dir.x);
     juce::ColourGradient glow(juce::Colour(0xffffd54f).withAlpha(0.50f),

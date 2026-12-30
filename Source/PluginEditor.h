@@ -58,8 +58,8 @@ struct FAGakkiLookAndFeel : juce::LookAndFeel_V4
         g.strokePath(guide, juce::PathStrokeType(1.6f));
 
         // Ring (double circle like the reference mark)
-        auto ringCentre = centre - dir * radius * 0.20f;
-        float ringR = radius * 0.54f;
+        auto ringCentre = centre - dir * radius * 0.26f;
+        float ringR = radius * 0.42f;
         g.setColour(ink);
         g.drawEllipse(juce::Rectangle<float>(ringR * 2, ringR * 2)
                           .withCentre(ringCentre),
@@ -186,6 +186,8 @@ private:
     juce::Slider vizSpeedSlider, camYawSlider, camPitchSlider;
     juce::Label vizSpeedLabel, camYawLabel, camPitchLabel;
     juce::Slider vizYSlider, vizZoomSlider;
+    juce::Slider fxFreqSlider;
+    juce::Label fxFreqLabel;
     juce::Label vizYLabel, vizZoomLabel;
     juce::ToggleButton autoCamButton { "Auto Cam" };
     juce::ComboBox assetBox;
@@ -203,7 +205,7 @@ private:
     std::unique_ptr<ButtonAtt> rootLockAtt, loopAtt;
     std::unique_ptr<ComboAtt> flipAtt, reverseAtt, displayAtt, scrollAtt;
     std::unique_ptr<SliderAtt> vizSpeedAtt, camYawAtt, camPitchAtt;
-    std::unique_ptr<SliderAtt> vizYAtt, vizZoomAtt;
+    std::unique_ptr<SliderAtt> vizYAtt, vizZoomAtt, fxFreqAtt;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
     std::unique_ptr<ButtonAtt> autoCamAtt, assetRandomAtt, kimeFxAtt;
     std::unique_ptr<ComboAtt> assetAtt;

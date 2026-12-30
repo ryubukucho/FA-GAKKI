@@ -40,7 +40,7 @@ public:
     }
     static juce::StringArray assetNames()
     {
-        return { juce::String::fromUTF8("FuckâYou") };
+        return { "Fuck You" };
     }
 
     // For the editor (written on audio thread, read on message thread)

@@ -17,23 +17,24 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
         addAndMakeVisible(l);
     };
     auto setupKnob = [this](juce::Slider& s, juce::Label& l,
-                            const juce::String& text)
+                            const juce::String& text, double def = 0.0)
     {
         s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        s.setDoubleClickReturnValue(true, def);
         s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
         addAndMakeVisible(s);
         l.setText(text.toUpperCase(), juce::dontSendNotification);
         l.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(l);
     };
-    setupKnob(fineSlider, fineLabel, "Fine");
-    setupKnob(motionSlider, motionLabel, "Motion");
-    setupKnob(releaseSlider, releaseLabel, "Release");
-    setupKnob(hpfSlider, hpfLabel, "HPF");
-    setupKnob(gainSlider, gainLabel, "Gain");
-    setupKnob(lpfSlider, lpfLabel, "LPF");
-    setupKnob(driveSlider, driveLabel, "Drive");
-    setupKnob(delaySlider, delayLabel, "Delay");
+    setupKnob(fineSlider, fineLabel, "Fine", 22.0);
+    setupKnob(motionSlider, motionLabel, "Motion", 0.85);
+    setupKnob(releaseSlider, releaseLabel, "Release", 80.0);
+    setupKnob(hpfSlider, hpfLabel, "HPF", 20.0);
+    setupKnob(gainSlider, gainLabel, "Gain", 0.0);
+    setupKnob(lpfSlider, lpfLabel, "LPF", 20000.0);
+    setupKnob(driveSlider, driveLabel, "Drive", 0.0);
+    setupKnob(delaySlider, delayLabel, "Delay", 0.0);
 
     addAndMakeVisible(rootLockButton);
     addAndMakeVisible(loopButton);
@@ -60,6 +61,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     assetBox.addItemList(FAGakkiProcessor::assetNames(), 1);
     addAndMakeVisible(assetBox);
     addAndMakeVisible(assetRandomButton);
+    addAndMakeVisible(kimeFxButton);
     addAndMakeVisible(noteLabel);
     noteLabel.setJustificationType(juce::Justification::centredRight);
 
@@ -86,6 +88,7 @@ FAGakkiEditor::FAGakkiEditor(FAGakkiProcessor& p)
     assetAtt = std::make_unique<ComboAtt>(proc.apvts, "assetChoice", assetBox);
     assetRandomAtt = std::make_unique<ButtonAtt>(proc.apvts, "assetRandom",
                                                  assetRandomButton);
+    kimeFxAtt = std::make_unique<ButtonAtt>(proc.apvts, "kimeFx", kimeFxButton);
 
     setResizable(true, true);
     setResizeLimits(480, 380, 1600, 1200);
@@ -205,11 +208,24 @@ void FAGakkiEditor::paint(juce::Graphics& g)
         g.setColour(juce::Colours::white);
         g.setFont(juce::Font(juce::FontOptions(19.0f)).boldened()
                       .withExtraKerningFactor(0.10f));
-        g.drawText("FA-GAKKI", 16, 6, 220, 28, juce::Justification::left);
+        g.drawText("FA", 16, 6, 44, 28, juce::Justification::left);
+        {
+            auto c = juce::Point<float>(66.0f, 24.0f);
+            g.setColour(juce::Colours::white);
+            g.drawEllipse(juce::Rectangle<float>(13.0f, 13.0f).withCentre(c), 2.6f);
+            auto tip = c + juce::Point<float>(11.0f, -11.0f);
+            g.drawLine({ c + juce::Point<float>(4.0f, -4.0f), tip }, 2.6f);
+            juce::Path head;
+            head.addTriangle(tip, tip + juce::Point<float>(-8.0f, 0.5f),
+                             tip + juce::Point<float>(-0.5f, 8.0f));
+            g.fillPath(head);
+        }
+        g.setColour(juce::Colours::white);
+        g.drawText("GAKKI", 84, 6, 120, 28, juce::Justification::left);
         g.setColour(juce::Colour(0xff8a8a92));
         g.setFont(juce::Font(juce::FontOptions(10.5f))
                       .withExtraKerningFactor(0.22f));
-        g.drawText("MAD VIDEO INSTRUMENT", 150, 13, 300, 18,
+        g.drawText("MAD VIDEO INSTRUMENT", 196, 13, 300, 18,
                    juce::Justification::left);
         g.setColour(juce::Colour(0xff2c2c30));
         g.fillRect(0, headerHeight - 1, getWidth(), 1);
@@ -226,8 +242,14 @@ void FAGakkiEditor::paint(juce::Graphics& g)
     auto videoArea = area.removeFromTop(area.getHeight() - controlHeight);
     const float motion = proc.apvts.getRawParameterValue("motion")->load();
     float displayMode = proc.apvts.getRawParameterValue("displayMode")->load();
-    if (displayMode > 1.5f) { paintSpace(g, videoArea); return; }
-    if (displayMode > 0.5f) { paintVisualizer(g, videoArea); return; }
+    if (displayMode > 0.5f)
+    {
+        juce::Graphics::ScopedSaveState save(g);
+        g.reduceClipRegion(videoArea);
+        if (displayMode > 1.5f) paintSpace(g, videoArea);
+        else                    paintVisualizer(g, videoArea);
+        return;
+    }
 
     constexpr int rollLow = 36, rollHigh = 84;
     auto rollY = [&](int note) {
@@ -346,6 +368,7 @@ void FAGakkiEditor::resized()
     auto vizRow = area.removeFromTop(30);
     displayBox.setBounds(vizRow.removeFromLeft(210).withTrimmedLeft(58));
     scrollBox.setBounds(vizRow.removeFromLeft(190).withTrimmedLeft(52));
+    kimeFxButton.setBounds(vizRow.removeFromRight(84));
     autoCamButton.setBounds(vizRow.removeFromRight(96));
     vizSpeedSlider.setBounds(vizRow.withTrimmedLeft(64));
     auto camRow = area.removeFromTop(30);
@@ -354,6 +377,36 @@ void FAGakkiEditor::resized()
     vizYSlider.setBounds(camLeft.withTrimmedLeft(64));
     camPitchSlider.setBounds(camRow.withTrimmedLeft(70));
     vizZoomSlider.setBounds(camRow.withTrimmedLeft(70));
+}
+
+
+static void drawKimeBurst(juce::Graphics& g, float cx, float cy, float scale,
+                          double tNow)
+{
+    // Flashy backdrop burst behind a kime tile: glow + rotating rays.
+    juce::ColourGradient glow(juce::Colour(0xffffd54f).withAlpha(0.55f),
+                              cx, cy, juce::Colour(0xffff2ea6).withAlpha(0.0f),
+                              cx + scale * 1.6f, cy, true);
+    g.setGradientFill(glow);
+    g.fillEllipse(juce::Rectangle<float>(scale * 3.2f, scale * 3.2f)
+                      .withCentre({ cx, cy }));
+    for (int i = 0; i < 16; ++i)
+    {
+        float ang = (float) (tNow * 1.8) + i * juce::MathConstants<float>::pi / 8.0f;
+        float len = scale * (i % 2 == 0 ? 1.9f : 1.25f);
+        juce::Point<float> dir(std::cos(ang), std::sin(ang));
+        juce::Point<float> perp(-dir.y, dir.x);
+        juce::Path ray;
+        ray.addTriangle(juce::Point<float>(cx, cy) + dir * scale * 0.35f,
+                        juce::Point<float>(cx, cy) + dir * len + perp * scale * 0.10f,
+                        juce::Point<float>(cx, cy) + dir * len - perp * scale * 0.10f);
+        g.setColour((i % 2 == 0 ? juce::Colour(0xffffd54f)
+                                : juce::Colour(0xffff2ea6)).withAlpha(0.5f));
+        g.fillPath(ray);
+    }
+    g.setColour(juce::Colour(0xffffff).withAlpha(0.35f));
+    g.drawEllipse(juce::Rectangle<float>(scale * 2.1f, scale * 2.1f)
+                      .withCentre({ cx, cy }), 2.0f);
 }
 
 void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area)
@@ -396,6 +449,30 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
     const float hitPos = vertical ? area.getY() + area.getHeight() * 0.86f
                                   : area.getX() + area.getWidth() * 0.14f;
     const float tileW = juce::jlimit(44.0f, 110.0f, area.getWidth() * 0.11f);
+    // Shockwave rings (kime explosions).
+    for (auto it = rings.begin(); it != rings.end();)
+    {
+        it->radius += 7.0f;
+        it->life -= 0.045f;
+        if (it->life <= 0.0f) { it = rings.erase(it); continue; }
+        g.setColour(it->colour.withAlpha(it->life * 0.8f));
+        g.drawEllipse(it->x - it->radius, it->y - it->radius,
+                      it->radius * 2.0f, it->radius * 2.0f, 3.0f);
+        ++it;
+    }
+
+    // Particles.
+    for (auto it = particles.begin(); it != particles.end();)
+    {
+        it->x += it->vx; it->y += it->vy;
+        it->vy += 0.03f;
+        it->life -= 0.03f;
+        if (it->life <= 0.0f) { it = particles.erase(it); continue; }
+        g.setColour(it->colour.withAlpha(it->life * 0.9f));
+        g.fillEllipse(it->x - 2.0f, it->y - 2.0f, 4.0f, 4.0f);
+        ++it;
+    }
+
     const float tileH = tileW * 0.75f;
     juce::Random rng;
 
@@ -436,6 +513,8 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         float kimeScale = vn.kime ? 1.25f : 1.0f;
         auto r = juce::Rectangle<float>(tileW * kimeScale, tileH * kimeScale)
                      .withCentre({ cx, cy });
+        if (vn.kime && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f)
+            drawKimeBurst(g, cx, cy, tileW * 0.85f, now / sr);
         const auto& asset = proc.assetFor(vn.assetIdx);
         if (! asset.frames.empty())
         {
@@ -461,11 +540,11 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         if (crossed && ! vn.hitFired)
         {
             vn.hitFired = true;
-            if (vn.kime)
+            if (vn.kime && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f)
                 rings.push_back({ vertical ? cx : hitPos,
                                   vertical ? hitPos : cy, 6.0f, 1.0f,
                                   juce::Colour(0xffffd54f) });
-            for (int i = 0; i < (vn.kime ? 46 : 0); ++i)
+            for (int i = 0; i < (vn.kime && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f ? 70 : 0); ++i)
             {
                 float ang = rng.nextFloat() * juce::MathConstants<float>::twoPi;
                 float spd = (0.6f + rng.nextFloat() * 2.4f)
@@ -478,29 +557,7 @@ void FAGakkiEditor::paintVisualizer(juce::Graphics& g, juce::Rectangle<int> area
         }
     }
 
-    // Shockwave rings (kime explosions).
-    for (auto it = rings.begin(); it != rings.end();)
-    {
-        it->radius += 7.0f;
-        it->life -= 0.045f;
-        if (it->life <= 0.0f) { it = rings.erase(it); continue; }
-        g.setColour(it->colour.withAlpha(it->life * 0.8f));
-        g.drawEllipse(it->x - it->radius, it->y - it->radius,
-                      it->radius * 2.0f, it->radius * 2.0f, 3.0f);
-        ++it;
-    }
 
-    // Particles.
-    for (auto it = particles.begin(); it != particles.end();)
-    {
-        it->x += it->vx; it->y += it->vy;
-        it->vy += 0.03f;
-        it->life -= 0.03f;
-        if (it->life <= 0.0f) { it = particles.erase(it); continue; }
-        g.setColour(it->colour.withAlpha(it->life * 0.9f));
-        g.fillEllipse(it->x - 2.0f, it->y - 2.0f, 4.0f, 4.0f);
-        ++it;
-    }
 }
 
 void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
@@ -556,6 +613,27 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
                                18.0f, 1.2f);
     }
 
+    for (auto it = rings.begin(); it != rings.end();)
+    {
+        it->radius += 8.0f;
+        it->life -= 0.045f;
+        if (it->life <= 0.0f) { it = rings.erase(it); continue; }
+        g.setColour(it->colour.withAlpha(it->life * 0.8f));
+        g.drawEllipse(it->x - it->radius, it->y - it->radius,
+                      it->radius * 2.0f, it->radius * 2.0f, 3.0f);
+        ++it;
+    }
+    for (auto it = particles.begin(); it != particles.end();)
+    {
+        it->x += it->vx; it->y += it->vy;
+        it->vy += 0.03f;
+        it->life -= 0.03f;
+        if (it->life <= 0.0f) { it = particles.erase(it); continue; }
+        g.setColour(it->colour.withAlpha(it->life * 0.9f));
+        g.fillEllipse(it->x - 2.0f, it->y - 2.0f, 4.0f, 4.0f);
+        ++it;
+    }
+
     constexpr int rollLow = 36, rollHigh = 84;
     // Far notes first so near ones overlap correctly.
     std::vector<VizNote*> order;
@@ -597,6 +675,8 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
                      * juce::jlimit(0.0f, 1.0f, (float) (1.15 - zNorm) / 0.35f);
 
         auto r = juce::Rectangle<float>(tileW, tileH).withCentre({ px, py });
+        if (vn.kime && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f)
+            drawKimeBurst(g, px, py, tileW * 0.8f * fade, tNow);
         const auto& asset = proc.assetFor(vn.assetIdx);
         if (! asset.frames.empty() && fade > 0.02f)
         {
@@ -616,7 +696,8 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
             g.setOpacity(1.0f);
         }
 
-        if (vn.kime && ! vn.hitFired)
+        if (vn.kime && ! vn.hitFired
+            && proc.apvts.getRawParameterValue("kimeFx")->load() > 0.5f)
         {
             vn.hitFired = true;
             rings.push_back({ px, py, 8.0f, 1.0f, juce::Colour(0xffffd54f) });
@@ -631,24 +712,5 @@ void FAGakkiEditor::paintSpace(juce::Graphics& g, juce::Rectangle<int> area)
         }
     }
 
-    for (auto it = rings.begin(); it != rings.end();)
-    {
-        it->radius += 8.0f;
-        it->life -= 0.045f;
-        if (it->life <= 0.0f) { it = rings.erase(it); continue; }
-        g.setColour(it->colour.withAlpha(it->life * 0.8f));
-        g.drawEllipse(it->x - it->radius, it->y - it->radius,
-                      it->radius * 2.0f, it->radius * 2.0f, 3.0f);
-        ++it;
-    }
-    for (auto it = particles.begin(); it != particles.end();)
-    {
-        it->x += it->vx; it->y += it->vy;
-        it->vy += 0.03f;
-        it->life -= 0.03f;
-        if (it->life <= 0.0f) { it = particles.erase(it); continue; }
-        g.setColour(it->colour.withAlpha(it->life * 0.9f));
-        g.fillEllipse(it->x - 2.0f, it->y - 2.0f, 4.0f, 4.0f);
-        ++it;
-    }
+
 }

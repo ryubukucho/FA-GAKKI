@@ -37,7 +37,10 @@ struct FAGakkiLookAndFeel : juce::LookAndFeel_V4
         float radius = juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.5f;
         auto centre = bounds.getCentre();
         const float halfPi = juce::MathConstants<float>::halfPi;
-        float angle = -halfPi + sliderPos * juce::MathConstants<float>::pi * 1.5f;
+        double defNorm = slider.getNormalisableRange().convertTo0to1(
+            slider.getDoubleClickReturnValue());
+        float angle = -halfPi + (sliderPos - (float) defNorm)
+                      * juce::MathConstants<float>::pi * 1.5f;
         juce::Point<float> dir(std::cos(angle), std::sin(angle));
         juce::Point<float> perp(-dir.y, dir.x);
         bool hot = slider.isMouseOverOrDragging();
@@ -46,9 +49,11 @@ struct FAGakkiLookAndFeel : juce::LookAndFeel_V4
 
         // Faint full-range guide arc
         juce::Path guide;
+        float a0 = -halfPi - (float) defNorm
+                   * juce::MathConstants<float>::pi * 1.5f;
         guide.addCentredArc(centre.x, centre.y, radius * 0.97f, radius * 0.97f,
-                            0.0f, -halfPi,
-                            -halfPi + juce::MathConstants<float>::pi * 1.5f, true);
+                            0.0f, a0,
+                            a0 + juce::MathConstants<float>::pi * 1.5f, true);
         g.setColour(juce::Colour(0xff2e2e34));
         g.strokePath(guide, juce::PathStrokeType(1.6f));
 
@@ -69,10 +74,12 @@ struct FAGakkiLookAndFeel : juce::LookAndFeel_V4
         auto shaftStart = ringCentre + dir * ringR * 0.72f;
         g.setColour(ink);
         g.drawLine({ shaftStart, tip }, radius * 0.15f);
-        float headLen = radius * 0.46f;
+        float headLen = radius * 0.52f;
         auto headBase = tip - dir * headLen;
-        g.drawLine({ tip, headBase + perp * headLen * 0.72f }, radius * 0.15f);
-        g.drawLine({ tip, headBase - perp * headLen * 0.72f }, radius * 0.15f);
+        juce::Path head;
+        head.addTriangle(tip, headBase + perp * headLen * 0.62f,
+                         headBase - perp * headLen * 0.62f);
+        g.fillPath(head);
         if (hot)
         {
             g.setColour(accent.withAlpha(0.9f));
@@ -182,6 +189,7 @@ private:
     juce::ToggleButton autoCamButton { "Auto Cam" };
     juce::ComboBox assetBox;
     juce::ToggleButton assetRandomButton { "Random" };
+    juce::ToggleButton kimeFxButton { "Kime FX" };
     float autoYaw = 0.0f, autoPitch = 0.0f, autoY = 0.0f, autoZoom = 1.0f;
     float autoOffX = 0.0f, autoOffY = 0.0f;
     int lastDisplayMode = -1;
@@ -196,7 +204,7 @@ private:
     std::unique_ptr<SliderAtt> vizSpeedAtt, camYawAtt, camPitchAtt;
     std::unique_ptr<SliderAtt> vizYAtt, vizZoomAtt;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    std::unique_ptr<ButtonAtt> autoCamAtt, assetRandomAtt;
+    std::unique_ptr<ButtonAtt> autoCamAtt, assetRandomAtt, kimeFxAtt;
     std::unique_ptr<ComboAtt> assetAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FAGakkiEditor)

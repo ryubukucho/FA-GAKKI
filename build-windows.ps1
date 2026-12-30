@@ -20,7 +20,7 @@ cmake -B build-win -DFETCHCONTENT_UPDATES_DISCONNECTED=ON -G "Visual Studio 17 2
 cmake --build build-win --config Release --target FA-gakki_VST3 FA-gakki_Standalone FAGakkiTest
 if ($LASTEXITCODE -ne 0) { Write-Host "BUILD FAILED"; exit 1 }
 
-$vst3src = Get-ChildItem -Recurse -Directory -Filter "FA-gakki.vst3" build-win | Select-Object -First 1
+$vst3src = Get-Item "build-win\FA-gakki_artefacts\Release\VST3\FA-gakki.vst3"
 $dest = "$env:LOCALAPPDATA\Programs\Common\VST3"
 New-Item -ItemType Directory -Force $dest | Out-Null
 if (Test-Path "$dest\FA-gakki.vst3") { Remove-Item "$dest\FA-gakki.vst3" -Recurse -Force }
